@@ -203,7 +203,7 @@ In that case the change is too large or has the wrong shape. Make it simpler, or
 
 **`jig evidence NAME DIR [-- ARGS]`** runs the command for a piece of evidence and records it if the command exits with 0. It refuses if something isn't committed, the base branch isn't merged in, or the files changed while it ran.
 
-**`jig agree NAME DIR`** is for you and needs a terminal, so an agent can't answer. It is for evidence with `person = true`: it runs the command, shows you the output, and asks whether you want the change. Your answer holds for the current contents of the files. If one of them changes again, jig asks again, but changes elsewhere don't matter. Have the agent commit just these files first, for example a drawing of the screen, so that you can say no before anything is built.
+**`jig agree NAME DIR`** is for you and needs a terminal, so an agent can't answer. It is for evidence with `person = true`: it runs the command, shows you the output, and asks whether you want the change. Your answer holds for the current contents of the files. If one of them changes again, jig asks again, but changes elsewhere don't matter. Have the agent commit just these files first, for example a drawing of the screen, so that you can say no before anything is built. Other files may have uncommitted changes meanwhile.
 
 **`jig note NAME DIR TEXT`** records evidence that has no command and isn't a review. The text needs at least four words. If the evidence has a command, `note` refuses.
 

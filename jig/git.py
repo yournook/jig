@@ -92,6 +92,9 @@ class Git:
     def untracked(self):
         return self._names("ls-files", "--others", "--exclude-standard")
 
+    def uncommitted(self):
+        return self._names("diff", "--no-renames", "--name-only", "HEAD") | self.untracked()
+
     def touched(self):
         """The same with what is not committed yet."""
         return self._names("diff", "--no-renames", "--name-only", self.fork()) | self.untracked()

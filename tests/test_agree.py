@@ -49,7 +49,7 @@ command = "echo seen"
             text=True,
         )
         self.assertEqual(done.returncode, 1)
-        self.assertIn("only a person can, in a terminal", done.stderr)
+        self.assertIn("this is not a terminal, and only a person can agree", done.stderr)
         for no in ("", "no", "the title is too long"):
             self.assertRaisesRegex(Refused, "nothing was recorded", self.answer, t, no)
         self.refuses("check", t, says="a person has to agree")
@@ -71,6 +71,17 @@ command = "echo seen"
         (t / "docs/b.md").unlink()
         self.commit(t)
         self.refuses("check", t, says="a person has to agree")
+
+    def test_work_that_goes_on_elsewhere_does_not_keep_the_person_from_agreeing(self):
+        t = self.tree("own", {"docs/a.md": "drawn\n", "app/add.py": "x = 1\n"})
+        (t / "docs/new.md").write_text("not committed\n")
+        self.assertRaisesRegex(Refused, "commit these first.*docs/new.md", self.answer, t, "yes")
+        (t / "docs/new.md").unlink()
+        (t / "app/add.py").write_text("x = 2\n")
+        (t / "app/new.py").write_text("y = 1\n")
+        self.answer(t, "yes")
+        self.commit(t)
+        self.lets("check", t, says="a person agreed")
 
     def test_when_there_is_nothing_to_agree_to(self):
         t = self.tree("own", {"app/add.py": "x = 1\n"})

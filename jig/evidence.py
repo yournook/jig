@@ -124,13 +124,17 @@ def agree(project, folder, name, ask=None):
     git, asked = project.at(folder), kind(project, name)
     if not asked.person:
         raise Refused(f"NOT AGREED: nobody has to agree to {name}")
-    committed(git)
+    # Other work can go on meanwhile, because the answer is only about these files.
+    if left := sorted(f for f in git.uncommitted() if matches(f, asked.only)):
+        raise Refused(f"NOT AGREED: commit these first, because you would agree to other files: {' '.join(left[:5])}")
     git.fetch()
     if not any(matches(f, asked.only) for f in git.committed_files()):
         raise Refused(f"NOT AGREED: nothing changes in {' '.join(asked.only)}")
     if ask is None:
         if not sys.stdin.isatty():
-            raise Refused(f"NOT AGREED: only a person can, in a terminal: jig agree {name} DIR")
+            raise Refused(
+                f"NOT AGREED: this is not a terminal, and only a person can agree. Open one, and run there: jig agree {name} DIR"
+            )
         ask = input
     print(readable(_shown(project, git, asked)))
     if ask("Is this what you want? yes, or what should be different: ").strip().lower() not in ("y", "yes"):

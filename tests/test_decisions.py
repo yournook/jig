@@ -143,6 +143,16 @@ class Rules(unittest.TestCase):
             of(["VERSION", "ui/a"]), [("VERSION: only at a release", True), ("ui/a: add a picture", False)]
         )
 
+    def test_a_forbidden_line_that_only_moved_is_not_new(self):
+        def of(gone, *lines):
+            return bool(rules.in_change(self.RULES, ["src/b.py"], {"src/b.py": list(lines)}, gone))
+
+        old = {"src/a.py": ["    print(1)"]}
+        self.assertFalse(of(old, "print(1)"))
+        self.assertTrue(of(old, "print(1)", "print(1)"))
+        self.assertTrue(of(old, "print(2)"))
+        self.assertTrue(of({"docs/a.py": ["print(1)"]}, "print(1)"))
+
     def test_messages(self):
         self.assertEqual(
             rules.in_commits(self.RULES, [("abc", "x\n\na robot"), ("def", "print(")]),

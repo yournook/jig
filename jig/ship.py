@@ -68,7 +68,8 @@ def finish(project, git):
 def found_by_machine(project, git):
     """What the rules and the checks say about a worktree as it is now, with what is not committed."""
     files, added, bad, kind = git.touched(), git.added(uncommitted=True), [], kinds.of(project, git.branch())
-    _forbidden(project, git, kind, rules.in_change(_rules(project, kind), files, added) + rules.marks(added), bad)
+    found = rules.in_change(_rules(project, kind), files, added, git.gone(uncommitted=True))
+    _forbidden(project, git, kind, found + rules.marks(added), bad)
     bad += evidence.run_checks(project, git, files, added, kind)
     lost = kinds.lost_tests(project, git, kind, uncommitted=True)
     if lost:
@@ -146,7 +147,8 @@ def missing(project, folder, title="", body=None, branch=None):
     if not files:
         bad.append("it changes nothing")
     _forbidden(project, git, kind, rules.in_commits(_rules(project, kind), git.messages()), bad)
-    _forbidden(project, git, kind, rules.in_change(_rules(project, kind), files, added) + rules.marks(added), bad)
+    found = rules.in_change(_rules(project, kind), files, added, git.gone())
+    _forbidden(project, git, kind, found + rules.marks(added), bad)
     if body is not None:
         _forbidden(project, git, kind, rules.in_pull_request(_rules(project, kind), title, body), bad)
     _report(_conflicts(project, git, branch), bad)

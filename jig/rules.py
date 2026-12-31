@@ -1,26 +1,40 @@
 """What a change, a commit message, and a pull request may not have. Decisions on plain values."""
 
 import re
+from collections import Counter
 
 from .patterns import matches
 
 
-def hits(rule, added):
-    """The files with an added line that has the forbidden text."""
-    return sorted(
-        f
-        for f, lines in added.items()
-        if (not rule.only or matches(f, rule.only)) and any(rule.pattern.search(line) for line in lines)
-    )
+def hits(rule, added, gone=None):
+    """The files with an added line that has the forbidden text. A line that only moved, from another place
+    where it was forbidden too, is not new."""
+
+    def lines(change):
+        return [
+            (f, line.strip())
+            for f, some in change.items()
+            if not rule.only or matches(f, rule.only)
+            for line in some
+            if rule.pattern.search(line)
+        ]
+
+    moved, found = Counter(line for _, line in lines(gone or {})), set()
+    for f, line in lines(added):
+        if moved[line]:
+            moved[line] -= 1
+        else:
+            found.add(f)
+    return sorted(found)
 
 
-def in_change(rules, files, added):
+def in_change(rules, files, added, gone=None):
     """What is wrong with a change, as pairs of text and whether that refuses it."""
     found = []
     for r in rules:
         if "change" not in r.places:
             continue
-        bad = sorted(f for f in files if matches(f, r.files)) if r.files else hits(r, added)
+        bad = sorted(f for f in files if matches(f, r.files)) if r.files else hits(r, added, gone)
         if bad:
             more = f" and {len(bad) - 3} more" if len(bad) > 3 else ""
             found.append((f"{', '.join(bad[:3])}{more}: {r.reason}", r.refuse))

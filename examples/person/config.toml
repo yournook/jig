@@ -1,0 +1,13 @@
+# What belongs to one person and to no project. Goes to ~/.config/jig/config.toml.
+language = "French"                  # in which the lead talks with you
+rules = "~/.config/jig/rules.md"
+
+[agent]
+command = "~/bin/claude-work"        # another program for the agents of tasks
+model = "opus"
+child = "with the model sonnet"      # how the lead starts an agent of its own
+
+[[forbid]]
+pattern = '(?i)^co-authored-by:.*\b(claude|codex)\b|^claude-session:|generated with \[?claude code'
+in = ["commit", "pull_request"]
+reason = "I want no signature of an agent"

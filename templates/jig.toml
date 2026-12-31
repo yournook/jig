@@ -1,0 +1,90 @@
+# How jig works in this project. Every line that begins with # shows a default or an example.
+# The commands in here run with the rights of the person who uses them, once they agreed to this
+# file with `jig allow`.
+
+# The branch into which the work goes.
+base = {base}
+
+# Which files are tests.
+# tests = ["**/tests/**", "**/test_*.*", "**/*.test.*"]
+
+[work]
+# max_tasks = 3        # with nook: its open tasks at once
+# max_agents = 3       # agents at once that the lead starts itself
+# min_free_gb = 10     # least free space for new work
+# worktrees = "../{name}.worktrees"   # where the worktrees of these agents go
+# max_files = 30       # largest folder that work beside other work may claim
+# too_wide = ["src"]   # paths that no work may claim as a whole
+# require_milestone = false
+# goal_label = ""      # a label that a tracking issue has to have
+
+[agent]
+# instructions = ".jig/instructions.md"   # what every agent has to know about this project
+# tools = ["Bash(make *)"]   # what the agent of a task may use too, only for Claude Code
+# timeout = "1h"
+
+[pull_request]
+# auto_merge = false        # true, or a list of the milestones in which pull requests merge by themselves
+# merge_method = "merge"    # or "squash" or "rebase"
+# conflicts = "mine"        # whose open pull requests hold work up: "mine", "all", or "none"
+# free_branches = ["try-*"] # branches that the hook lets anybody push
+# correction_lines = 100    # how much may be corrected outside of tests after the last round of a review
+
+[ci]
+# ignore = ["*nightly*"]    # jobs that do not count
+
+# How many heavy commands of a kind `jig queue` runs at once, on this whole machine. Without this, it is
+# worked out from the processor and the memory.
+# [[queue]]
+# name = "database"
+# slots = 1
+
+# What `jig step` runs to judge the work of an agent. It gets the changed files as arguments, and has to end
+# with 0 if the tests pass that belong to them. A new test runs with the code as it was too, and has to fail there.
+# Without it, no program can say whether a test notices anything.
+# [test]
+# command = "pytest -q"
+# only = ["src/**", "tests/**"]  # a change of other files needs no test
+# share = ["node_modules"]       # what Git ignores and the tests need. It is there as a link in the copy
+# not_built = "ImportError"      # says in the output that a test did not even start. Without it: the usual texts
+# no_tests = "nothing to run"    # says that there was no test. Without it: the usual texts
+# timeout = "30m"
+
+# Commands that have to end with 0 before an agent is finished and before a pull request. Without any,
+# they are the gates of nook.toml, if there is one.
+# [[check]]
+# name = "lint"
+# command = "make lint"
+# only = ["src/**"]         # only if the change has such a file
+# timeout = "10m"
+# kinds = ["feature"]      # only for work of these kinds, see `jig ways`. Evidence and [[forbid]] have it too
+
+# What has to be on record before a pull request. `belongs_to = "patch"`: the record stays if only the
+# base branch was merged in. `"commit"`: it does not. Without a command, it is a note in words.
+[[evidence]]
+name = "review"
+belongs_to = "patch"
+how = "let an agent that did not write the change review it, and correct what is real"
+
+# [[evidence]]
+# name = "tests"
+# command = "make test"     # gets JIG_COMMIT, JIG_BASE, and JIG_CLONE, and has to end with 0
+# belongs_to = "commit"
+
+# With `person = true`, only you can agree, in a terminal, to what the command shows of these files.
+# [[evidence]]
+# name = "screens"
+# only = ["screens/**"]
+# belongs_to = "files"
+# command = "git diff $JIG_BASE HEAD -- screens"
+# person = true
+
+# What no change may have. `in` can also be "commit" and "pull_request". With `refuse = false`, it is
+# only said.
+# [[forbid]]
+# pattern = 'console\.log'
+# only = ["src/**"]
+# reason = "use the logger"
+# [[forbid]]
+# files = ["CHANGELOG.md"]
+# reason = "it is written at a release only"

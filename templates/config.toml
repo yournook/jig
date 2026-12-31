@@ -1,0 +1,14 @@
+# What belongs to you and not to a project. Every line that begins with # shows an example.
+
+# language = "German"        # in which the lead talks with you
+# rules = "~/.config/jig/rules.md"   # what your lead has to know about you
+
+[agent]
+# command = "claude"         # another program for the agents of tasks
+# model = "opus"             # only for Claude Code
+# child = "with the model sonnet"   # how the lead starts an agent of its own
+
+# [[forbid]]
+# pattern = '(?i)^co-authored-by:.*bot'
+# in = ["commit", "pull_request"]
+# reason = "no attribution"

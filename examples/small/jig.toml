@@ -1,0 +1,19 @@
+# A small project in any language: put this at the root of the clone, and change the commands.
+# The command that an agent has to pass, step by step. It gets the changed files as arguments. After the `#`,
+# the shell ignores them, so this runs all tests. Name only those of the files if all of them take long.
+[test]
+command = "make test #"
+
+[[check]]
+name = "test"
+command = "make test"
+timeout = "10m"
+
+[[evidence]]
+name = "review"
+belongs_to = "patch"
+how = "let an agent that did not write the change review it, and correct what is real"
+
+[[forbid]]
+pattern = '\b(FIXME|DO NOT MERGE)\b'
+reason = "finish it, or make an issue of it"

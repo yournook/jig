@@ -1,0 +1,122 @@
+# The settings with which nook itself is developed. They need the folder .jig/ beside this file.
+base = "main"
+tests = ["**/tests/**", "**/tests.rs"]
+
+# An agent goes on only if these pass, and a new test has to fail with the code as it was.
+[test]
+command = 'jig queue -- python3 "$JIG_CLONE/.jig/test.py"'
+only = ["crates/**/*.rs"]
+timeout = "30m"
+
+[work]
+max_tasks = 3
+max_agents = 5
+min_free_gb = 20
+worktrees = "../worktrees"
+too_wide = ["crates", "docs", "scripts", "formal", ".github"]
+require_milestone = true
+goal_label = "tracking"
+
+[agent]
+name = "jig"
+instructions = ".jig/instructions.md"
+timeout = "2h"
+tools = [
+    "Skill", "Agent",
+    "Bash(cargo fmt *)", "Bash(cargo clippy *)", "Bash(cargo test *)",
+    "Bash(cargo nextest list *)", "Bash(cargo nextest run *)",
+    "Bash(UPDATE_GOLDEN=1 cargo test *)", "Bash(scripts/test-with-unwritable-home.sh *)",
+    "Bash(lake *)", "Bash(lean *)", "Bash(bash formal/check.sh*)",
+]
+
+[pull_request]
+# Only the milestones for which the owner has allowed it.
+auto_merge = ["Phase 4: Recovery, Groups, and Conversations"]
+merge_method = "merge"
+conflicts = "all"
+# cloud.py pushes a commit there to try it.
+free_branches = ["try-*"]
+
+[ci]
+# It is not required.
+ignore = ["*macos*"]
+
+# The whole test suite is a gate of nook and evidence from Linux, so it is no check.
+[[check]]
+name = "fmt"
+command = "cargo fmt --all --check"
+only = ["**/*.rs", "**/*.toml"]
+timeout = "5m"
+
+[[check]]
+name = "clippy"
+command = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+only = ["**/*.rs", "**/*.toml"]
+timeout = "30m"
+
+# Refuses a script in a test that waits with a loop of its own.
+[[check]]
+name = "waits"
+command = "cargo test --locked -p nook-test-support --test waits"
+only = ["**/*.rs"]
+if_added = "sleep"
+timeout = "30m"
+
+# A test that fails now and then. Whoever waits with a short time is refused above.
+[[check]]
+name = "new-tests"
+command = 'scripts/new-tests.sh "$JIG_BASE" 3'
+only = ["**/*.rs"]
+if_added = '#\[(tokio::)?test'
+timeout = "30m"
+
+# The owner agrees to each change of a screen before it is built: commit the golden files first.
+[[evidence]]
+name = "screens"
+belongs_to = "files"
+only = ["crates/nook-tui/tests/golden/**"]
+command = 'python3 "$JIG_CLONE/.jig/screens.py"'
+person = true
+how = "commit the golden files as they should be"
+
+[[evidence]]
+name = "review"
+belongs_to = "patch"
+how = "run code-review with high --max-findings all, and correct what is real"
+
+[[evidence]]
+name = "mutants"
+belongs_to = "patch"
+only = ["crates/**/*.rs"]
+how = "add a test for each mutant that it names, see `jig way missed-mutant`"
+command = 'scripts/mutants.py "$JIG_BASE"'
+
+[[evidence]]
+name = "tests"
+belongs_to = "commit"
+how = "python3 .jig/cloud.py start DIR ISSUE 1, and then give the last message of each session as a file"
+command = 'python3 "$JIG_CLONE/.jig/cloud.py" result'
+
+[[forbid]]
+files = ["CHANGELOG.md"]
+reason = "it is written at a release only"
+
+[[forbid]]
+pattern = '(true \|\||false &&)'
+only = ["**/*.rs"]
+reason = "a mutant that was tried by hand is left in the code"
+
+[[forbid]]
+pattern = 'const (PROTOCOL_VERSION|VERSION): u32'
+only = ["**/*.rs"]
+reason = "VERSION or PROTOCOL_VERSION is raised, which happens at a release only"
+
+[[forbid]]
+pattern = '(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#\d+'
+in = ["commit"]
+reason = "it closes an issue, which only a pull request does"
+
+[[forbid]]
+pattern = '[\u3041-\u3093\u30a1-\u30f3\u4e00-\u9fa5]'
+in = ["pull_request"]
+reason = "it is in Japanese, and GitHub is in English"

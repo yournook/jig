@@ -264,6 +264,8 @@ def allow(project):
         print(f"Its agents are told what is in {conf.GOALS}")
     if found.auto_merge:
         print("Pull requests would merge by themselves once CI has passed")
+    if found.approved_in_nook:
+        print("What a person has approved in nook could be pushed without the review and the evidence of jig")
     print("\nRead the files first. The scripts that these commands start count as well.")
     choose.person("NOT ALLOWED: only a person can agree, in a terminal: jig allow")
     choices = ("No, allow nothing", "Yes, allow all of it, until one of these files changes")

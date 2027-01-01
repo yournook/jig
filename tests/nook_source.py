@@ -35,6 +35,9 @@ class Source(unittest.TestCase):
         self.assertEqual({a["version"] for a in answers if "version" in a}, {nook.VERSION})
         self.assertLessEqual(set(nook.IN_LIST), set(listed))
         self.assertLessEqual(set(nook.IN_TASK), set(one))
+        self.assertLessEqual(set(nook.IN_DECIDED), set(one))
+        judgment = Path(source, "docs", "status-json", "judgment.md").read_text().split("`decision`:")[1]
+        self.assertLessEqual(set(nook.IN_DECISION), set(re.findall(r"(?m)^\| `(\w+)` \|", judgment)))
         self.assertLessEqual(set(nook.IN_CHECK), set(one["checks"][0]))
         self.assertLessEqual(set(nook.IN_ISSUE), set(one["issue"]))
         self.assertLessEqual(set(nook.IN_PULL_REQUEST), set(one["pull_request"]))

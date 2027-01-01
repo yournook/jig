@@ -215,7 +215,7 @@ class PullRequests(unittest.TestCase):
         z, c = "0" * 40, "c" * 40
 
         def bad(line, known=()):
-            return ship.refused_pushes([line], lambda x: x in known, ["try-*"])
+            return ship.refused_pushes([line], lambda commit, _: commit in known, ["try-*"])
 
         self.assertEqual(bad(f"HEAD {c} refs/heads/a/b {z}"), ["a/b"])
         self.assertEqual(bad(f"HEAD {c} refs/heads/a/b {z}", [c]), [])

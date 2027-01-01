@@ -17,6 +17,28 @@
 - `jig install` also adds an agent to `~/.nook/nook.toml`. It is a copy of the first agent there, with jig's instructions.
 - The gates in `nook.toml` are used as checks, unless `jig.toml` has checks of its own.
 
+## Pushing what you approved
+
+When you approve a task in nook, nook pushes it. jig's hook refuses that push if `jig ship` hasn't checked the commit. If your own approval should be enough, set this in `jig.toml` and run `jig allow`:
+
+```toml
+[pull_request]
+approved_in_nook = true
+```
+
+The hook then asks nook, and lets a commit through if all of this is true:
+
+- an open task has this branch, and the branch is pushed under the same name,
+- the task is `passed`,
+- you approved it at exactly this commit,
+- it isn't the base branch.
+
+Otherwise it refuses the push and says why, also if nook isn't in the `PATH`, fails, or doesn't answer within 10 seconds. nook pushes with the `PATH` of your login shell. If only `.zshrc` adds the folder of `nook`, the hook doesn't find it, so add it in `.zprofile`.
+
+A push that is let through this way skips jig's review, evidence, and checks. See [Safety and limits](safety.md#commands-that-act-for-you).
+
+## Without nook
+
 Only `start` and `ship` need nook. Without it, they tell you which command to use instead. No other command mentions nook.
 
 If nook is installed but doesn't answer, jig refuses to go on, because it could miss work that is under way there. If nook answers that it doesn't know the project, jig works as if nook weren't installed.

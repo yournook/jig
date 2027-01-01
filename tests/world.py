@@ -111,7 +111,12 @@ NOOK = (
     FAKE
     + """
 def push(t):
+    global w
+    # The hook can ask nook during the push, so nothing may be locked meanwhile.
+    fcntl.flock(lock, fcntl.LOCK_UN)
     done = git(t["worktree"], "push", "origin", t["commit"] + ":refs/heads/" + t["branch"], check=False)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    w = json.load(open(WORLD)); t = next(x for x in w["tasks"] if x["id"] == t["id"])
     t["push_said"] = done.stderr
     if done.returncode == 0: new_pull(t["branch"], t["commit"])
     save()
@@ -121,11 +126,12 @@ if args[0] == "status":
 elif args[0] == "run":
     n = len(w["tasks"]) + 1; branch = "task-" + str(n); folder = os.path.join(w["home"], ".nook", "worktrees", branch)
     git(os.getcwd(), "worktree", "add", "-q", "--no-track", "-b", branch, folder, "main")
-    w["tasks"].append(dict(id=n, branch=branch, state="running", worktree=folder, commit=None, checks=[], prompt=args[-1],
+    w["tasks"].append(dict(id=n, branch=branch, state="running", worktree=folder, commit=None, checks=[], prompt=args[-1], decision=None,
         pull_request=None, issue=dict(number=int(opt("--issue")), title="Issue " + opt("--issue")))); save()
     print("task", n)
 elif args[:2] == ["task", "approve"]:
-    t = next(t for t in w["tasks"] if t["id"] == int(args[2])); t["state"] = "passed"; save()
+    t = next(t for t in w["tasks"] if t["id"] == int(args[2])); t["state"] = "passed"
+    t["decision"] = dict(by="user", commit=t["commit"], verdict="approved", reason=None); save()
     if w["auto_push"]: push(t)
 elif args[:2] == ["task", "pr"]: push(next(t for t in w["tasks"] if t["id"] == int(args[2])))
 else: fail("the fake nook does not know " + " ".join(args))

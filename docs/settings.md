@@ -21,6 +21,7 @@
 | `pull_request.merge_method` | `merge`, `squash`, or `rebase` | `merge` |
 | `pull_request.conflicts` | whose open pull requests block your work: `mine`, `all`, or `none`. Others are only mentioned | `mine` |
 | `pull_request.free_branches` | branches that the hook always lets you push | none |
+| `pull_request.approved_in_nook` | whether the hook also lets a nook task through once you have approved it in nook. See [With nook](with-nook.md#pushing-what-you-approved) | `false` |
 | `pull_request.correction_lines` | how many lines outside of tests may be corrected after the last round of a review | 100 |
 | `ci.ignore` | names of jobs that don't count. `*` is allowed | none |
 | `[test]` | `command`: gets files as arguments, runs the tests that belong to them, and exits with 0 if they pass. `only`: files that need a test. `share`: what to link into the copy with the old code. `not_built` and `no_tests`: output that means a test didn't start, or that there was none. `timeout` | none. `jig step` then runs no tests |

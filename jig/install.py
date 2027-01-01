@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 from . import effects, ship, take, ways
+from .nook import Nook
 from .project import home
 from .run import Refused
 
@@ -255,20 +256,55 @@ def uninstall(project, dry=False):
 
 
 BY_HAND = "JIG_BY_HAND"
+# How long the hook waits for nook, which can be waiting for this very push.
+ANSWER_SECONDS = 10
+
+
+def _approved_in_nook(project, why):
+    """Gives the question whether a person has approved a commit in nook. No answer is a no. The reason of each no
+    goes into `why`."""
+    nook = Nook(project.clone, ANSWER_SECONDS)
+
+    def ask(commit, branch):
+        said = "nook shows no passed task on this branch that a person approved at this commit"
+        try:
+            if branch == project.settings.base:
+                said = "no approval of a task is one for a push to the base branch"
+            elif nook.absent:
+                here = "" if shutil.which("nook") else ", or not in the PATH that this push has"
+                said = f"{nook.absent}{here}"
+            elif nook.approved(commit, branch):
+                return True
+        except (Refused, ValueError) as e:
+            said = f"nobody knows whether a person approved it: {e}"
+        why.append(f"{branch}: {said}")
+        return False
+
+    return ask
 
 
 def pre_push(project):
-    """The hook: refuses a commit that `open`, `ship`, or `push` has not checked."""
+    """The hook: refuses a commit that `open`, `ship`, or `push` has not checked, and that no setting lets through."""
     if os.environ.get(BY_HAND):
         return
-    # A file that nobody has agreed to does not decide which branches are free.
-    free = project.settings.free_branches if project.allowed() else ()
-    known = lambda commit: project.state.get("pushes", commit) is not None  # noqa: E731
-    bad = ship.refused_pushes(sys.stdin.read().splitlines(), known, free)
+    # A file that nobody has agreed to does not decide what is let through.
+    allowed, why = project.allowed(), []
+    free = project.settings.free_branches if allowed else ()
+    approved = _approved_in_nook(project, why) if allowed and project.settings.approved_in_nook else None
+
+    def let_through(commit, branch):
+        return project.state.get("pushes", commit) is not None or bool(approved and approved(commit, branch))
+
+    bad = ship.refused_pushes(sys.stdin.read().splitlines(), let_through, free)
     if bad:
+        more = ""
+        if approved:
+            more = f". `approved_in_nook` does not let it through: {'; '.join(why)}"
+        elif shutil.which("nook"):
+            more = ". To let through what you approve in nook: `approved_in_nook` in jig.toml, and then jig allow"
         raise Refused(
             f"NOT PUSHED: {' '.join(bad)}: jig has not checked this commit. For an agent: jig open, ship, or push. "
-            f"For a person: {BY_HAND}=1 git push ..."
+            f"For a person: {BY_HAND}=1 git push ...{more}"
         )
 
 

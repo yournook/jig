@@ -8,10 +8,15 @@ people. The tests hold that. To compare them with a version of nook, give the fo
 
 import json
 import os
+import shlex
 import shutil
+import tempfile
+import time
 from functools import cached_property
+from pathlib import Path
+from subprocess import CompletedProcess
 
-from .run import Refused, run
+from .run import Refused, run, shell
 
 # The shape of `nook status --json`.
 VERSION = 2
@@ -33,6 +38,9 @@ COMMANDS = {
 # Fields of the JSON: of each task in the list, of one task, and of what is in it.
 IN_LIST = ("id", "branch", "state")
 IN_TASK = (*IN_LIST, "commit", "worktree", "prompt", "issue", "pull_request", "checks")
+# Only the hook reads these, and only with `approved_in_nook`. An older nook has no `decision`.
+IN_DECIDED = ("state", "decision")
+IN_DECISION = ("by", "commit", "verdict")
 IN_CHECK = ("name", "outcome", "commit")
 IN_ISSUE = ("number", "title")
 IN_PULL_REQUEST = ("title",)
@@ -75,13 +83,29 @@ def only(names, found, what):
 
 
 class Nook:
-    """The tasks of the project whose clone is in `folder`."""
+    """The tasks of the project whose clone is in `folder`. With `seconds`, all answers together may take that long."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, seconds=None):
         self.folder = folder
+        self.until = None if seconds is None else time.monotonic() + seconds
 
     def call(self, *args, ok=False):
-        return run(["nook", *args], cwd=self.folder, ok=ok)
+        if self.until is None:
+            return run(["nook", *args], cwd=self.folder, ok=ok)
+        return self._in_time(args, ok, max(0, self.until - time.monotonic()))
+
+    def _in_time(self, args, ok, left):
+        """The same within the seconds that are left. Then nook is stopped, with all that it has started."""
+        command = shlex.join(["nook", *args])
+        with tempfile.TemporaryDirectory(prefix="jig-") as folder:
+            answer, errors = Path(folder, "answer"), Path(folder, "errors")
+            code = shell(f"{command} 2>{shlex.quote(str(errors))}", self.folder, answer, left)
+            if code is None:
+                raise Refused(f"`{command}` did not answer in time")
+            done = CompletedProcess(args, code, *(f.read_text(errors="replace") for f in (answer, errors)))
+        if code and not ok:
+            raise Refused(f"`{command}` failed: {done.stderr.strip()[-800:]}")
+        return done
 
     @cached_property
     def absent(self):
@@ -132,6 +156,15 @@ class Nook:
     def task_of(self, branch):
         """The open task that works on a branch, or None."""
         return next((t for t in self.tasks() if t["branch"] == branch and t["state"] not in CLOSED), None)
+
+    def approved(self, commit, branch):
+        """Whether the open task on a branch has passed, and a person has approved it at exactly this commit."""
+        found = self.task_of(branch)
+        if not found:
+            return False
+        t = only(IN_DECIDED, only(("task",), self._json(str(found["id"])), "the answer")["task"], "one task")
+        decision = t["decision"] and only(IN_DECISION, t["decision"], "`decision`")
+        return t["state"] == PASSED and decision == {"by": "user", "commit": commit, "verdict": "approved"}
 
 
 def title(task):

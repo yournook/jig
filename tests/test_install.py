@@ -1,28 +1,16 @@
 """The agent and the hooks, what is taken out again, and what a person has to agree to."""
 
-import os
-import pty
 import subprocess
 import sys
 import tomllib
 import unittest
 import unittest.mock
 
+from terminal import Terminal
 from world import ROOT, World
 
 from jig import choose, install, project
 from jig.run import Refused
-
-
-def read_until(stream, end):
-    """What a program says until it asks."""
-    said = ""
-    while not said.endswith(end):
-        c = stream.read(1)
-        assert c, said
-        said += c
-    return said
-
 
 JIG = str(ROOT / "bin" / "jig")
 
@@ -187,15 +175,15 @@ class Allow(World):
         done = subprocess.run(command, cwd=self.clone, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertIn("only a person can agree", done.stderr)
         self.assertIn("check test: python3 -m unittest -q", done.stdout)
-        ours, theirs = pty.openpty()
-        child = subprocess.Popen(command, cwd=self.clone, stdin=theirs, stdout=subprocess.PIPE, text=True)
-        # What is no answer never counts as a yes.
-        for said in (b"\n", b"y\n", b"yes\n", b"2\n"):
-            self.assertIn("A number from 1 to 2", read_until(child.stdout, "nothing: "))
-            os.write(ours, said)
-        self.assertIn("allowed", child.communicate(timeout=30)[0])
-        os.close(ours)
-        os.close(theirs)
+        # Its output goes through another program, so no list can be drawn.
+        with Terminal(["sh", "-c", '"$@" | cat', "sh", *command], cwd=self.clone) as t:
+            # What is no answer never counts as a yes.
+            for n, said in enumerate(("", "y", "yes", "2"), 1):
+                t.until("A number from 1 to 2 and Enter, or q to change nothing: ", n)
+                self.assertFalse(self.project().allowed())
+                t.type(said + "\n")
+            t.end()
+            self.assertIn("\nallowed\n", t.said)
         self.assertTrue(self.project().allowed())
 
     def test_init_never_writes_over_a_file(self):

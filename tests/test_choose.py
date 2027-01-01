@@ -51,11 +51,11 @@ class Keys(unittest.TestCase):
             ([b"\x1b"], None),
             ([b"\x1b[B", b"\x1b"], None),
         )
-        with ask(f"for _ in range({len(cases)}): print(f'GOT {{choose.pick('Which?', 'abc', 1)}};', flush=True)") as t:
+        code = f"for _ in range({len(cases)}): print('GOT', choose.pick('Which?', 'abc', 1), end=';\\n', flush=True)"
+        with ask(code) as t:
             for n, (keys, chosen) in enumerate(cases, 1):
                 t.until("Which?", n)
-                while KEYS not in t.said.rsplit("Which?", 1)[1]:
-                    t.read()
+                t.until(KEYS, after="Which?")
                 self.assertFalse(t.now()[3] & (termios.ICANON | termios.ECHO))
                 t.type(*keys)
                 t.until(";", n)
@@ -63,6 +63,22 @@ class Keys(unittest.TestCase):
                 self.assertNotIn("はい", t.said)
             self.assertEqual(t.end(), 0)
             self.assertEqual(t.now(), t.settings)
+
+    def test_a_program_that_never_asks_cannot_hold_the_tests_up(self):
+        with (
+            self.assertRaisesRegex(AssertionError, "'Which' did not come before it ended with 1: (?s:.)*SyntaxError"),
+            ask("(") as t,
+        ):
+            t.until("Which")
+        with ask("import time; time.sleep(99)") as t:
+            t.limit = 0
+            for wait in (lambda: t.until("Which"), t.end):
+                self.assertRaisesRegex(AssertionError, "has not ended after", wait)
+        self.assertEqual(t.child.returncode, -signal.SIGKILL)
+        # Nor can one that never stops to write.
+        with ask("while True: print('more')") as t:
+            t.limit = time.monotonic() + 0.5
+            self.assertRaisesRegex(AssertionError, "has not ended after", t.end)
 
     def test_an_arrow_in_parts(self):
         with ask("choose.REST = 30\nprint('GOT', choose.pick('Which?', 'abc', 0))") as t:

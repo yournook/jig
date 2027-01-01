@@ -27,7 +27,7 @@ It works with any programming language and any coding agent, such as Claude Code
 - **Speed-ups come with numbers.** `jig measure` runs a command with the old and the new code in turns and tells you whether the gain is clear.
 - **Corrections wait for CI.** `jig push` refuses while CI is still running, and when there is nothing to correct. Afterwards, `jig rework` shows how many rounds of CI each pull request needed, and why.
 - **Heavy commands share a queue.** Builds and test suites from all your agents take turns, so they don't bring your computer to a halt.
-- **Short guides cover the rest.** There are 19 "ways" for kinds of work such as a flaky test or a data migration, and playbooks for planning and leading a project.
+- **Short guides cover the rest.** There are 20 "ways" for kinds of work such as a flaky test or a data migration, and playbooks for planning and leading a project.
 
 If a program can check something, jig has a command for it. The guides are for what needs judgment.
 

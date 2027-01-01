@@ -128,7 +128,7 @@ What jig checks depends on the kind of work. It only looks at the current state,
 | `flaky-test` | the tests pass three times in a row |
 | `remove-feature` | none of the `--gone` words is left in the contents or names of the files that the work may change, and the tests pass |
 | `refactoring`, `split-module`, `mechanical-change` | the tests pass. If lines of old tests are gone, jig lists them, and a person has to agree before the pull request |
-| `performance`, `update-dependency`, `merge-conflict`, `migrate-data`, `failed-ci`, `review-findings` | the tests pass |
+| `performance`, `update-dependency`, `release`, `merge-conflict`, `migrate-data`, `failed-ci`, `review-findings` | the tests pass |
 | `investigation`, `cannot-reproduce`, `write-issue`, `resume-work` | nothing. No program can judge these, so the agent gets the guide as a text |
 
 The last step is the same for every kind: the checks pass, the change has nothing that `[[forbid]]` rules out, and an agent started with `jig work` changed only the paths of its job.

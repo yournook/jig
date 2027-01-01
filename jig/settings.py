@@ -18,6 +18,7 @@ FORBID = {
     "reason": str,
     "refuse": bool,
     "kinds": STRINGS,
+    "not_kinds": STRINGS,
 }
 PROJECT = {
     "base": str,
@@ -43,7 +44,17 @@ PROJECT = {
     "ci": {"ignore": STRINGS},
     "test": {"command": str, "not_built": str, "no_tests": str, "only": STRINGS, "share": STRINGS, "timeout": str},
     "queue": [{"name": str, "slots": int}],
-    "check": [{"name": str, "command": str, "only": STRINGS, "if_added": str, "timeout": str, "kinds": STRINGS}],
+    "check": [
+        {
+            "name": str,
+            "command": str,
+            "only": STRINGS,
+            "if_added": str,
+            "timeout": str,
+            "kinds": STRINGS,
+            "not_kinds": STRINGS,
+        }
+    ],
     "evidence": [
         {
             "name": str,
@@ -54,6 +65,7 @@ PROJECT = {
             "timeout": str,
             "person": bool,
             "kinds": STRINGS,
+            "not_kinds": STRINGS,
         }
     ],
     "forbid": [FORBID],
@@ -93,6 +105,7 @@ class Forbid:
     places: tuple = ("change",)
     refuse: bool = True
     kinds: tuple = ()
+    not_kinds: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -105,6 +118,7 @@ class Check:
     if_added: re.Pattern | None = None
     seconds: int = 1800
     kinds: tuple = ()
+    not_kinds: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -119,6 +133,7 @@ class Evidence:
     seconds: int = 7200
     person: bool = False
     kinds: tuple = ()
+    not_kinds: tuple = ()
 
 
 # What says in the usual languages that a test did not even start. It has to be the words of the compiler or of
@@ -276,9 +291,13 @@ def _named(entries, table, file):
 
 
 def _kinds(entry, name, file):
-    for kind in entry.get("kinds", ()):
-        _one_of(kind, ways.names(), f"{name}.kinds", file)
-    return tuple(entry.get("kinds", ()))
+    """Which kinds of work an entry is about, and which it is not about."""
+    if "kinds" in entry and "not_kinds" in entry:
+        raise Refused(f"{file}: `{name}` has both `kinds` and `not_kinds`. One of them says it all")
+    for key in ("kinds", "not_kinds"):
+        for kind in entry.get(key, ()):
+            _one_of(kind, ways.names(), f"{name}.{key}", file)
+    return tuple(entry.get("kinds", ())), tuple(entry.get("not_kinds", ()))
 
 
 def _forbid(entries, file):
@@ -303,7 +322,7 @@ def _forbid(entries, file):
                 tuple(e.get("only", ())),
                 places,
                 e.get("refuse", True),
-                _kinds(e, name, file),
+                *_kinds(e, name, file),
             )
         )
     return tuple(out)
@@ -339,7 +358,7 @@ def _checks(entries, file):
                 tuple(c.get("only", ())),
                 _regex(c["if_added"], f"{name}.if_added", file) if "if_added" in c else None,
                 seconds(c.get("timeout", "30m"), f"{name}.timeout", file),
-                _kinds(c, name, file),
+                *_kinds(c, name, file),
             )
         )
     return tuple(found)
@@ -366,7 +385,7 @@ def _evidence(entries, file):
                 e.get("how", ""),
                 seconds(e.get("timeout", "2h"), f"{name}.timeout", file),
                 e.get("person", False),
-                _kinds(e, name, file),
+                *_kinds(e, name, file),
             )
         )
     return tuple(found)

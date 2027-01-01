@@ -104,7 +104,7 @@ class Take(World):
 
 
 class Kinds(World):
-    settings = "evidence = []\n[[check]]\nname = 'never'\ncommand = 'false'\nkinds = ['performance']\n[[forbid]]\nfiles = ['web/**']\nkinds = ['refactoring']\nreason = 'not the web'\n"
+    settings = "evidence = []\n[[check]]\nname = 'never'\ncommand = 'false'\nkinds = ['performance']\n[[forbid]]\nfiles = ['web/**']\nkinds = ['refactoring']\nreason = 'not the web'\n[[forbid]]\npattern = 'VERSION'\nnot_kinds = ['release']\nreason = 'only a release raises it'\n"
     TEST = (
         "import unittest\nfrom app.add import add\n\n\nclass T(unittest.TestCase):\n"
         "    def test_add(self):\n        self.assertEqual(add(1, 2), {})\n"
@@ -126,6 +126,16 @@ class Kinds(World):
             settings.parse_project,
             "[[check]]\nname = 'a'\ncommand = 'b'\nkinds = ['magic']",
         )
+
+    def test_a_setting_for_every_kind_but_one(self):
+        t = self.tree("own", {"web/b.js": "VERSION = 2\n"})
+        self.refuses("check", t, says="only a release raises it")
+        self.claim("feature")
+        self.refuses("check", t, says="only a release raises it")
+        self.claim("release")
+        self.lets("check", t)
+        both = "[[check]]\nname = 'a'\ncommand = 'b'\nkinds = ['feature']\nnot_kinds = ['release']"
+        self.assertRaisesRegex(Refused, "both `kinds` and `not_kinds`", settings.parse_project, both)
 
     def test_the_old_tests_stay(self):
         t = self.tree("own", {"tests/test_add.py": self.TEST.format(4)})

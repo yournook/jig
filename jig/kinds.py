@@ -17,7 +17,7 @@ def of(project, branch):
 
 def about(entries, kind):
     """The entries of the settings that are about this kind of work. Pure."""
-    return tuple(e for e in entries if not e.kinds or kind in e.kinds)
+    return tuple(e for e in entries if (not e.kinds or kind in e.kinds) and kind not in e.not_kinds)
 
 
 def lost(gone, added, tests):

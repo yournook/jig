@@ -25,14 +25,15 @@
 | `ci.ignore` | names of jobs that don't count. `*` is allowed | none |
 | `[test]` | `command`: gets files as arguments, runs the tests that belong to them, and exits with 0 if they pass. `only`: files that need a test. `share`: what to link into the copy with the old code. `not_built` and `no_tests`: output that means a test didn't start, or that there was none. `timeout` | none. `jig step` then runs no tests |
 | `[[queue]]` | `name`, `slots`: how many heavy commands of a kind may run at once | `build` and `measure`, depending on cores and memory |
-| `[[check]]` | `name`, `command`, `only`, `if_added`, `timeout`, `kinds` | the gates in `nook.toml`, if there is one |
-| `[[evidence]]` | `name`, `belongs_to`, `command`, `only`, `how`, `timeout`, `person`, `kinds` | a note named `review` |
-| `[[forbid]]` | `pattern` or `files`, `reason`, `only`, `in`, `refuse`, `kinds` | none |
+| `[[check]]` | `name`, `command`, `only`, `if_added`, `timeout`, `kinds`, `not_kinds` | the gates in `nook.toml`, if there is one |
+| `[[evidence]]` | `name`, `belongs_to`, `command`, `only`, `how`, `timeout`, `person`, `kinds`, `not_kinds` | a note named `review` |
+| `[[forbid]]` | `pattern` or `files`, `reason`, `only`, `in`, `refuse`, `kinds`, `not_kinds` | none |
 
 - **Patterns** for files work as in nook: `*` stays within a folder, `**` crosses folders, and the name of a folder means everything in it. All other patterns are Python regular expressions that are matched against one added line or a whole message. `^` and `$` match at the start and end of each line.
 - **A line that only moved** doesn't count for the `pattern` of a `[[forbid]]`, if it was forbidden in its old place too.
 - **Without a `[[check]]`,** jig uses the gates in `nook.toml` as checks. It leaves out gates that use one of nook's variables, such as `$NOOK_DIFF`, because only nook can run them.
 - **`kinds`** limits an entry to certain kinds of work. The kind is the one given to `start`, `work`, or `claim`. If none was given, entries with `kinds` don't apply.
+- **`not_kinds`** is the opposite: the entry applies to everything except these kinds, and also if no kind was given. For example, `not_kinds = ["release"]` on a `[[forbid]]` lets only a release change the version number.
 - **`belongs_to`** says when evidence goes out of date. With `"patch"`, that happens when the change itself is different. Merging the base branch doesn't matter. With `"commit"`, it happens with every new commit, because the base branch can break a change from a distance. With `"files"`, it happens when the change does something else to the files in `only`.
 - **Settings are read from your clone,** never from the branch being checked. A change to `jig.toml` takes effect once it is in the clone.
 

@@ -34,8 +34,8 @@ tools = [
 auto_merge = ["Phase 4: Recovery, Groups, and Conversations"]
 merge_method = "merge"
 conflicts = "all"
-# cloud.py pushes a commit there to try it.
-free_branches = ["try-*"]
+# cloud.py pushes a commit to the first to try it. The second builds the files of a release as a draft.
+free_branches = ["try-*", "release-test/*"]
 
 [ci]
 # It is not required.
@@ -109,6 +109,7 @@ reason = "a mutant that was tried by hand is left in the code"
 [[forbid]]
 pattern = 'const (PROTOCOL_VERSION|VERSION): u32'
 only = ["**/*.rs"]
+not_kinds = ["release"]
 reason = "VERSION or PROTOCOL_VERSION is raised, which happens at a release only"
 
 [[forbid]]

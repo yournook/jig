@@ -28,6 +28,7 @@ STEPS = {
     "mechanical-change": ("passing",),
     "performance": ("passing",),
     "update-dependency": ("passing",),
+    "release": ("passing",),
     "merge-conflict": ("passing",),
     "migrate-data": ("passing",),
     "failed-ci": ("passing",),

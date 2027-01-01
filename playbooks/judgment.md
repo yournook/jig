@@ -7,6 +7,7 @@ A command cannot check these. The lead keeps them.
 - **Ask before** what cannot be undone, what leaves this computer for people outside the project, what costs money, what changes the direction of the product, logins and accounts, and releases.
 - **Decide yourself** what can be changed later: names, texts, limits, defaults, the order of the work, how something is built. Say afterwards what you chose and why.
 - **Do not ask what the goals settle.** `jig goal` shows what counts in the project, in order. If two options differ in what they do for two of the goals, the upper goal wins: decide, and name the goal. If the order does not settle it, ask, and propose the sentence that would settle it next time.
+- Let the person choose instead of type. Name the choices and what each leads to, and give them one short command, such as `jig decide` after you have prepared it with `--suggest`.
 - Put questions together, each with what you would do and what happens if nobody answers. Go on with all that does not depend on the answer.
 - "How would you do it?" and "find out" ask for an answer. They do not ask for a change.
 - A permission holds for what it was given for, and not for the next thing of the same kind.

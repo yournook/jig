@@ -8,15 +8,13 @@ import contextlib
 import hashlib
 import os
 import shlex
-import sys
 import tempfile
 from pathlib import Path
 
-from . import effects, kinds, rules
+from . import choose, effects, kinds, rules
 from .patterns import matches
 from .project import now
-from .rerun import readable
-from .run import Refused, shell, tail
+from .run import Refused, each, shell, tail
 from .settings import Evidence
 
 NO_TEST = "no-test"
@@ -77,7 +75,7 @@ def note(project, folder, name, text):
         raise Refused("NOT NOTED: a review has findings, and each needs an answer: jig review DIR FILE")
     belongs_to = "patch" if name == NO_TEST else kind(project, name).belongs_to
     if name == kinds.OLD_TESTS:
-        raise Refused(f"NOT NOTED: only a person can agree to {name}, in a terminal: jig agree {name} DIR")
+        raise Refused(f"NOT NOTED: only a person can agree to {name}, in a terminal: jig agree")
     if name != NO_TEST and kind(project, name).command:
         raise Refused(f"NOT NOTED: {name} has a command, and only its result counts: jig evidence {name} DIR")
     if len(text.split()) < 4:
@@ -94,7 +92,7 @@ def collect(project, folder, name, args=(), dry=False):
         how = f"{asked.how}, then " if asked.how else ""
         raise Refused(f"NOT NOTED: {name} has no command: {how}jig note {name} DIR TEXT")
     if asked.person:
-        raise Refused(f"NOT NOTED: only a person can agree to {name}, in a terminal: jig agree {name} DIR")
+        raise Refused(f"NOT NOTED: only a person can agree to {name}, in a terminal: jig agree")
     committed(git)
     git.fetch()
     if not git.ancestor(git.upstream, "HEAD"):
@@ -117,28 +115,79 @@ def collect(project, folder, name, args=(), dry=False):
     record(project, git, name, asked.belongs_to, last[-1][:200] if last else "ended with 0", asked.only)
 
 
-def agree(project, folder, name, ask=None):
+def open_work(project):
+    """Git in each worktree with work of its own that is for the base branch."""
+    for branch, folder in sorted(project.git.worktrees().items()):
+        if branch != project.settings.base and folder.is_dir():
+            git = project.part(folder)
+            if git.upstream == project.git.upstream and git.committed_files():
+                yield git
+
+
+def about(git):
+    """What a piece of work is, in one row: its branch and its first commit."""
+    said = [line for _, text in git.messages()[-1:] for line in text.splitlines()]
+    return choose.plain(": ".join([git.branch() or "no branch", *said[:1]]))[:150]
+
+
+def one_of(found, nothing):
+    """What a person decides about, if they named no worktree: `found` has pairs of a text and a value. They
+    choose if it is more than one. It refuses with `nothing` if there is none."""
+    if not found:
+        raise Refused(nothing)
+    if len(found) == 1:
+        return found[0][1]
+    at = choose.pick("What do you want to look at?", [*(text for text, _ in found), "Nothing now"], len(found))
+    if at is None or at == len(found):
+        raise Refused("nothing was changed")
+    return found[at][1]
+
+
+def _to_agree(project, name):
+    """The evidence that waits for the person, as `one_of` wants it."""
+
+    def look(git):
+        needs = needed(project, git, git.committed_files(), git.added(), kinds.of(project, git.branch()))
+        return [e.name for e, has in needs if e.person and not has and name in ("", e.name)]
+
+    return [(f"{e} of {about(git)}", (git.folder, e)) for git, names in each(look, open_work(project)) for e in names]
+
+
+def agree(project, folder=None, name=""):
     """Shows the person what a change makes of some files, and records that they agree. It needs a
-    terminal, so that an agent does not agree by itself. It can come before the rest of the change."""
+    terminal, so that an agent does not agree by itself. It can come before the rest of the change.
+    Without a folder, it is about what waits."""
     project.trusted()
+    no_person = (
+        "NOT AGREED: this is not a terminal, and only a person can agree. They open one, and run there: jig agree"
+    )
+    if folder is None:
+        choose.person(no_person)
+        folder, name = one_of(
+            _to_agree(project, name), "NOT AGREED: nothing waits for you. For something else: jig agree NAME DIR"
+        )
     git, asked = project.at(folder), kind(project, name)
     if not asked.person:
         raise Refused(f"NOT AGREED: nobody has to agree to {name}")
     # Other work can go on meanwhile, because the answer is only about these files.
     if left := sorted(f for f in git.uncommitted() if matches(f, asked.only)):
-        raise Refused(f"NOT AGREED: commit these first, because you would agree to other files: {' '.join(left[:5])}")
+        raise Refused(
+            f"NOT AGREED: commit these first, because you would agree to other files: {choose.plain(' '.join(left[:5]))}"
+        )
     git.fetch()
     if not any(matches(f, asked.only) for f in git.committed_files()):
         raise Refused(f"NOT AGREED: nothing changes in {' '.join(asked.only)}")
-    if ask is None:
-        if not sys.stdin.isatty():
-            raise Refused(
-                f"NOT AGREED: this is not a terminal, and only a person can agree. Open one, and run there: jig agree {name} DIR"
-            )
-        ask = input
-    print(readable(_shown(project, git, asked)))
-    if ask("Is this what you want? yes, or what should be different: ").strip().lower() not in ("y", "yes"):
-        raise Refused("NOT AGREED: nothing was recorded. Give the agent your answer")
+    choose.person(no_person)
+    seen = _keys(git, asked.belongs_to, asked.only)
+    print(choose.visible(_shown(project, git, asked)))
+    choices = ("Yes, I want this", "Not now: change nothing", "No, and say in your own words what should be different")
+    at = choose.pick(f"{about(git)}. Do you want its {name} as shown above?", choices, 1)
+    if at == 2 and (said := choose.line("What should be different, in any language: ")):
+        raise Refused(f"NOT AGREED: nothing was recorded. Give this to the agent: {said}")
+    if at != 0:
+        raise Refused("NOT AGREED: nothing was recorded")
+    if _keys(git, asked.belongs_to, asked.only) != seen:
+        raise Refused("NOT AGREED: these files are other ones by now, so look again")
     record(project, git, name, asked.belongs_to, "a person agreed", asked.only)
 
 
@@ -173,7 +222,7 @@ def _shown(project, git, asked):
         return f"These lines of old tests are gone:\n{kinds.shown(found)}"
     log = project.state.folder / "logs" / f"{git.head()[:12]}.{asked.name}.log"
     if shell(asked.command, git.folder, log, asked.seconds, tell(project, git)) != 0:
-        raise Refused(f"NOT AGREED: what would show it failed:\n{tail(log)}")
+        raise Refused(f"NOT AGREED: what would show it failed:\n{choose.visible(tail(log))}")
     return log.read_text(errors="replace")
 
 
@@ -195,7 +244,7 @@ def missing(project, git, files, added, kind, review):
         else:
             how = f"jig evidence {e.name} DIR" if e.command else f"jig note {e.name} DIR TEXT"
             if e.person:
-                how = f"a person has to agree, in a terminal: jig agree {e.name} {git.folder}"
+                how = "a person has to agree, in a terminal: jig agree"
             elif not e.command and e.name == "review":
                 how = review
             elif not e.command:

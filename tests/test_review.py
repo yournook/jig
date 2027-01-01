@@ -1,7 +1,6 @@
 """The rounds of a review, the goals of a project, and the rules without effect."""
 
 import contextlib
-import io
 import re
 import subprocess
 import sys
@@ -10,9 +9,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from terminal import Terminal
 from world import ROOT, World
 
-from jig import effects, review, settings, ways
+from jig import choose, effects, review, settings, ways
 from jig.run import Refused
 
 REAL = ("real: It loses the last line", "shown by: a file without a new line at its end")
@@ -59,10 +59,11 @@ class Rounds(World):
         super().setUp()
         self.t = self.tree("own", {"app/add.py": "x = 1\n"})
 
-    def answer(self, *said):
-        said = iter(said)
-        with contextlib.redirect_stdout(io.StringIO()):
-            review.decide(self.project(), self.t, ask=lambda _: next(said))
+    def answer(self, *said, at="own", fails=None):
+        """What a person sees who decides about this worktree, or without one about what waits."""
+        with self.person(*said) as out, self.assertRaisesRegex(Refused, fails) if fails else contextlib.nullcontext():
+            review.decide(self.project(), self.t if at else None)
+        return out.getvalue()
 
     def test_two_rounds_and_then_a_person(self):
         t = self.t
@@ -75,17 +76,17 @@ class Rounds(World):
         self.commit(t, files={"app/add.py": "x = 3\n"})
         self.refuses("review", t, self.findings(), says="nothing says that it is corrected")
         self.refuses("review", t, self.findings(), says="make it simpler, or cut it")
-        self.refuses("check", t, says="Or a person decides: jig decide DIR")
-        # Nothing goes on without an answer and a reason of the person.
-        for said in (("",), ("2", "fine")):
+        self.refuses("check", t, says="ask them to run: jig decide")
+        # Nothing goes on without an answer of the person.
+        for said in (("",), (None,), ("Change nothing",), ("Decide with", "fine", "Change nothing")):
             self.assertRaisesRegex(Refused, "nothing was changed", self.answer, *said)
         self.refuses("check", t, says="no other one")
-        self.answer("1", "the last one was small")
+        self.answer("One more round")
         self.reviewed(t, *REAL, says="round 3 of 3")
         self.commit(t, files={"app/add.py": "x = 4\n"})
         self.refuses("review", t, self.findings(), says="it had 3 rounds")
-        self.answer("2", "I have read it myself")
-        self.lets("check", t, says="a person decided: I have read it myself")
+        self.answer("Decide with", "読んだ", "Good enough")
+        self.lets("check", t, says="a person decided: 読んだ")
         # That holds for this change and not for the next one.
         self.commit(t, files={"app/add.py": "x = 5\n"})
         self.refuses("check", t, says="no other one")
@@ -286,7 +287,7 @@ class Rounds(World):
         with self.change() as w:
             w["pulls"][0]["mergeable"] = "CONFLICTING"
         self.lets("push", t, "own", "it did conflict", says="a person decides about a finding first")
-        self.answer("2", "that cannot happen here")
+        self.answer("Good enough")
         self.assertNotIn("FOR THE PERSON", self.lets("check", t))
         with self.change() as w:
             w["pulls"].clear()
@@ -299,9 +300,144 @@ class Rounds(World):
             self.reviewed(self.t, "real: " + ASK[0][5:], "shown by: two runs of add at once", says="1 real"),
         )
 
+    def test_the_lead_suggests_and_only_a_person_decides(self):
+        t, why = self.t, "the correction is\n\x1b[2Jlarge, and 私は読んでいない"
+        self.refuses("decide", t, "--suggest", "good", "--because", why, says="NOT SUGGESTED: nobody has reviewed own")
+        self.two_rounds(*REAL)
+        self.commit(t, files={"app/add.py": "x = 3\n" * 130})
+        for more in (("--suggest", "good"), ("--because", why), ("--suggest", "good", "--because", why)):
+            self.refuses("decide", *([t] if len(more) < 4 else []), *more, says="it needs all of this")
+        for bad in ("", "x" * 301):
+            self.refuses("decide", t, "--suggest", "good", "--because", bad, says="needs your reason")
+        before = self.project().state.get("reviews", "own")
+        self.lets("decide", t, "--suggest", "round", "--because", why, says="nothing is decided")
+        # It is for the person, and it changes nothing for anybody else.
+        self.lets("next", "own", says="PERSON   own: only a person can decide this, and a suggestion is ready\n")
+        self.refuses("check", t, says="no other one")
+        self.refuses("review", t, self.findings(), says="it had 2 rounds")
+        self.refuses("decide", t, says="only a person can, in a terminal: jig decide")
+        self.refuses("decide", says="only a person can, in a terminal: jig decide")
+        after = self.project().state.get("reviews", "own")
+        self.assertEqual({k: v for k, v in after.items() if k != "suggestion"}, before)
+        said = self.answer("", at=None)
+        for text in (
+            "own: Change\n",
+            "131 lines outside of tests changed since the last round, and 100 may",
+            "real: It loses the last line\n    shown by: a file without a new line",
+            f"git -C {t} diff ",
+            "The lead suggests: one more round of review\n"
+            "  Its reason, not checked by jig: the correction is \\x1b[2Jlarge, and 私は読んでいない\n",
+            "  One more round of review: the lead has the change looked at again (suggested)\n",
+        ):
+            self.assertIn(text, said)
+        self.assertNotIn("the whole diff, by an agent", said)
+        found = self.project().state.get("reviews", "own")
+        self.assertEqual(
+            [d["why"] for d in found["decisions"]], ["the correction is \\x1b[2Jlarge, and 私は読んでいない"]
+        )
+        self.assertNotIn("suggestion", found)
+        self.reviewed(t, says="round 3 of 3")
+
+    def test_a_suggestion_is_about_the_change_as_it_was(self):
+        t = self.t
+        self.two_rounds(*REAL)
+        self.lets("decide", t, "--suggest", "good", "--because", "it is only a comment")
+        self.commit(t, files={"app/add.py": "x = 3\n"})
+        said = self.answer("Change nothing", fails="nothing was changed")
+        self.assertNotIn("suggest", said)
+        self.assertIn("jig decide", self.lets("next", "own", says="NOW "))
+        # Another answer to a finding of the same round makes it old too.
+        self.sh(t, "git", "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("suggest", self.answer("Change nothing", fails="nothing was changed"))
+        self.reviewed(t, "real: " + REAL[0][6:], "shown by: another file without it", says="round 2 of 2")
+        self.assertNotIn("suggest", self.answer("Change nothing", fails="nothing was changed"))
+        # Another choice than the suggested one has no reason of the lead.
+        self.lets("decide", t, "--suggest", "round", "--because", "nobody has read it")
+        self.answer("Good enough")
+        said = self.lets(
+            "check", t, says="a person decided: they knew this: it had 2 of 2 rounds; real findings without"
+        )
+        self.assertNotIn("nobody has read it", said)
+
+    def test_everything_is_shown_only_if_somebody_wants_it(self):
+        self.two_rounds(*REAL)
+        said = self.answer("Show everything", "One more round")
+        before, after = said.split("Show everything", 1)
+        self.assertNotIn("by an agent that did not write it", before)
+        self.assertIn("round 1, ", after)
+        self.assertIn("by an agent that did not write it", after)
+        self.assertIn("decided by a person, ", self.answer("Show everything", None, fails="nothing was changed"))
+
+    def test_without_a_folder_it_is_about_what_waits(self):
+        nothing = "nothing waits for you"
+        self.answer(at=None, fails=nothing)
+        self.reviewed(self.t)
+        self.answer(at=None, fails=nothing)
+        self.commit(self.t, files={"app/add.py": "x = 2\n"})
+        self.reviewed(self.t, *REAL, says="round 2 of 2")
+        two = self.tree("two", {"docs/a.md": "x\n"})
+        self.reviewed(two)
+        self.assertIn("own: Change\n", self.answer(None, at=None, fails="nothing was changed"))
+        # A question and a suggestion come before what only had its rounds.
+        self.reviewed(two, *ASK)
+        self.assertIn("two: Change\n", self.answer(None, at=None, fails="nothing was changed"))
+        self.lets("decide", self.t, "--suggest", "round", "--because", "it is small")
+        for no in ("", None, "Nothing now"):
+            self.assertIn("  own: Change\n  two: Change\n", self.answer(no, at=None, fails="nothing was changed"))
+        self.assertIn("could do: the second one", self.answer("two", "Good enough", at=None))
+        self.assertIn("own: Change\n", self.answer("", at=None))
+        self.answer(at=None, fails=nothing)
+        # What was merged waits for nobody.
+        self.reviewed(two, *ASK[:1], "could do: something else")
+        self.sh(two, "git", "push", "-q", "origin", "two:main", env={"JIG_BY_HAND": "1"})
+        self.sh(two, "git", "fetch", "-q")
+        self.answer(at=None, fails=nothing)
+
+    def test_what_changes_while_the_person_reads(self):
+        self.two_rounds(*REAL)
+
+        def pick(*_):
+            self.commit(self.t, files={"app/add.py": "harm = 1\n"})
+            return 1
+
+        again = self.assertRaisesRegex(Refused, "look again")
+        with self.person(), unittest.mock.patch.object(choose, "pick", pick), again:
+            review.decide(self.project(), self.t)
+        self.refuses("check", self.t, says="no other one")
+
+    def test_an_old_record_is_still_good(self):
+        self.two_rounds(*REAL)
+        state = self.project().state
+        old = state.get("reviews", "own")
+        old["decisions"].append(
+            {"when": "2030-01-01 10:00", "what": "round", "why": "it is small", "commit": "0" * 40, "asked": []}
+        )
+        state.put("reviews", "own", old)
+        self.refuses("check", self.t, says="found something real")
+        self.assertIn("because: it is small", self.answer("Show everything", "One more round"))
+        self.commit(self.t, files={"app/add.py": "x = 3\n"})
+        self.reviewed(self.t, says="round 3 of 4")
+
+    def test_in_a_real_terminal(self):
+        self.two_rounds(*REAL)
+        self.lets("decide", self.t, "--suggest", "good", "--because", "the finding is only about a name")
+        command = [sys.executable, "-B", ROOT / "bin/jig", "decide"]
+        for key, code in ((b"\x1b", 1), (b"\x03", 1), (b"4", 1), (b"\r", 0)):
+            with Terminal(command, cwd=self.clone) as t:
+                t.until("> 2. Good enough")
+                t.until("q changes nothing")
+                time.sleep(choose.EARLY + 0.1)
+                t.type(key)
+                self.assertEqual(t.end(), code, t.said)
+                self.assertIn("nothing was changed" if code else "a person decided: the finding is only", t.said)
+                self.assertEqual(t.now(), t.settings)
+            if code:
+                self.assertEqual(self.project().state.get("reviews", "own")["decisions"], [])
+        self.lets("check", self.t, says="a person decided: the finding is only about a name")
+
     def test_when_it_is_refused(self):
         t = self.t
-        self.assertRaisesRegex(Refused, "nobody has reviewed own yet", self.answer, "2", "it is fine so")
+        self.assertRaisesRegex(Refused, "nobody has reviewed own yet", self.answer)
         self.write(t, {"new": ""})
         self.refuses("review", t, self.findings(), says="something is not committed")
         (t / "new").unlink()

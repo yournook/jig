@@ -4,12 +4,11 @@ A round belongs to a branch. Only a finding with a reproduction stops a change. 
 small corrections of what is open are recorded without another one."""
 
 import re
-import sys
 
-from . import effects, evidence
+from . import choose, effects, evidence
 from .patterns import matches, name_matches
 from .project import now
-from .run import Refused
+from .run import Refused, each
 
 NAME = "review"
 ROUNDS = 2
@@ -163,7 +162,8 @@ def _enough(n):
     return (
         f"it had {n} rounds, and there is no other one. If a few lines correct what is open or what CI found, say so with "
         "`corrected:` and `tested by:` in FILE: jig way review-findings. Otherwise the change is the fault: make it "
-        "simpler, or cut it and begin the smaller part on a new branch. Or a person decides: jig decide DIR"
+        "simpler, or cut it and begin the smaller part on a new branch. Or a person decides. Prepare that with "
+        "`jig decide DIR --suggest round --because WHY`, or `good` instead of `round`, and ask them to run: jig decide"
     )
 
 
@@ -193,18 +193,25 @@ def _ci_failures(project, git, since):
     return sorted(n for n in failed if not name_matches(n, project.settings.ci_ignore))
 
 
+def _lines_since(project, git, last):
+    """The lines that changed in each file since a round, and how many of them are outside of tests."""
+    lines = git.lines_since(last["commit"])
+    return lines, sum(n for f, n in lines.items() if not matches(f, project.settings.tests))
+
+
+def _reals(last):
+    """The real findings of a round that nothing on record has closed. Pure."""
+    done = {f["title"].lower() for c in last["closings"] for f in c["findings"] if f["answer"] == CLOSED}
+    return [f for f in last["findings"] if f["answer"] == "real" and f["title"].lower() not in done]
+
+
 def _close(project, git, last, findings):
     """What is wrong with corrections after the last round. They are no round, so they have to be small,
     and each one has to close something."""
     if not git.exists(last["commit"]) or not git.ancestor(last["commit"], "HEAD"):
         return [f"the commit {last['commit'][:8]} of the last round is not below this one"]
     wrong, failed = [], None
-    done = {f["title"].lower() for c in last["closings"] for f in c["findings"] if f["answer"] == CLOSED}
-    open_ = {
-        f["title"].lower(): f["title"]
-        for f in last["findings"]
-        if f["answer"] == "real" and f["title"].lower() not in done
-    }
+    open_ = {f["title"].lower(): f["title"] for f in _reals(last)}
     open_ |= {f["title"].lower(): f["title"] for f in findings if f["answer"] == "real"}
     closes = [f for f in findings if f["answer"] == CLOSED]
     for f in findings:
@@ -218,7 +225,7 @@ def _close(project, git, last, findings):
         for key, title in open_.items()
         if key not in named
     ]
-    lines = git.lines_since(last["commit"])
+    lines, count = _lines_since(project, git, last)
     for f in closes:
         if _is_test(project, git, f["why"], lines):
             if f["title"].lower() in open_:
@@ -237,7 +244,6 @@ def _close(project, git, last, findings):
             )
     if not closes and not (last["closings"] and _same(git, last["closings"][-1])):
         wrong.append("the change is another one since the last round, and nothing says what was corrected")
-    count = sum(n for f, n in lines.items() if not matches(f, project.settings.tests))
     most = project.settings.correction_lines
     if count > most:
         wrong.append(f"{count} lines outside of tests changed since the last round, and {most} may")
@@ -268,6 +274,8 @@ def review(project, folder, file):
         wrong += [f"{WORD}: {t}: it was found in this round, and now it has no answer" for t in gone]
     if wrong:
         raise Refused("\n".join(wrong))
+    # It was about the change as it was before this.
+    record.pop("suggestion", None)
     this = {"when": now(), "commit": git.head(), "patch": git.patch_id(), "looked": looked, "findings": findings}
     text = _add_closing(project, git, record, this) if closing else _add_round(project, git, record, this, again)
     if text:
@@ -321,44 +329,169 @@ def tell(project, branch):
         print(f"FOR THE PERSON, because nobody could show whether it is true: {text}")
     if waiting:
         print(
-            "It does not merge by itself until they have decided: jig decide DIR. Do not write it where others can read it"
+            "It does not merge by itself until they have decided: jig decide. Do not write it where others can read it"
         )
     return bool(waiting)
 
 
-def decide(project, folder, ask=None):
-    """Lets the person decide about a change whose rounds are used up, or about a finding that nobody
-    could show. It needs a terminal, so that an agent does not decide by itself."""
+# How long the reason of a suggestion can be, so that a person reads it at a glance.
+GLANCE = 300
+# What a person can decide about a change.
+WHAT = {
+    "round": "one more round of review",
+    "good": "good enough as it is now",
+}
+# What each of them leads to.
+LEADS = {
+    "round": "the lead has the change looked at again",
+    "good": "it goes on towards the merge, without another review and with what is open",
+}
+
+
+def suggestion(project, git):
+    """What the lead suggests to the person about the change as it is now, or None."""
+    found = _record(project, git.branch()).get("suggestion")
+    return found if found and _same(git, found) else None
+
+
+def suggest(project, folder, what, because):
+    """Keeps what the lead suggests, for the person to see. It decides nothing."""
     git = project.at(folder)
-    branch, kind = git.branch(), _kind(project)
+    record = _reviewed(project, git, "NOT SUGGESTED")
+    because = choose.plain(because)
+    if not because or len(because) > GLANCE:
+        raise Refused(
+            f"NOT SUGGESTED: `--because` needs your reason for the person, in at most {GLANCE} characters. This has {len(because)}"
+        )
+    record["suggestion"] = {
+        "when": now(),
+        "what": what,
+        "why": because,
+        "commit": git.head(),
+        "patch": git.patch_id(),
+    }
+    project.state.put("reviews", git.branch(), record)
+    print(f"noted for the person, and nothing is decided. You suggest {WHAT[what]}. Ask them to run: jig decide")
+
+
+def _reviewed(project, git, word):
+    """What is on record for a change about which somebody can decide."""
+    branch = git.branch()
+    _kind(project)
     record = _record(project, branch)
     if not record["rounds"]:
         raise Refused(
-            f"NOT DECIDED: nobody has reviewed {branch or 'this'} yet, and nothing here takes the place of a review"
+            f"{word}: nobody has reviewed {branch or 'this'} yet, and nothing here takes the place of a review"
         )
     evidence.committed(git)
+    return record
+
+
+def _to_decide(project):
+    """The changes that wait for the person, as `evidence.one_of` wants them. Those that only had all of their
+    rounds count if there is nothing else, because the lead can still correct something small in them."""
+    kind = _kind(project)
+
+    def look(git):
+        record = _record(project, git.branch())
+        if open_questions(record) or suggestion(project, git):
+            return 2
+        used_up = record["rounds"] and len(record["rounds"]) >= _allowed(record) and git.clean()
+        return 1 if used_up and not evidence.verdict(project, git, NAME, kind.belongs_to) else 0
+
+    found = each(look, evidence.open_work(project))
+    most = max((n for _, n in found), default=0)
+    return [(evidence.about(git), git.folder) for git, n in found if n == most > 0]
+
+
+def _facts(project, git, record):
+    """What jig knows that speaks for a look by the person, as short texts."""
+    last, asked, real = record["rounds"][-1], open_questions(record), _reals(record["rounds"][-1])
+    found = [f"it had {len(record['rounds'])} of {_allowed(record)} rounds"]
+    if real:
+        found.append(f"real findings without a correction on record: {len(real)}")
+    if asked:
+        found.append(f"findings about safety, lost data, or a secret that nobody could show: {len(asked)}")
+    if not git.exists(last["commit"]) or not git.ancestor(last["commit"], "HEAD"):
+        found.append("the commit of the last round is not below this one")
+    elif count := _lines_since(project, git, last)[1]:
+        most = project.settings.correction_lines
+        found.append(
+            f"{count} lines outside of tests changed since the last round"
+            + (f", and {most} may" if count > most else "")
+        )
+    return found
+
+
+def _show(findings):
+    for f in findings:
+        print(f"  {f['answer']}: {choose.plain(f['title'])}\n    {FOLLOWS[f['answer']]}: {choose.plain(f['why'])}")
+
+
+def _show_all(record):
+    """Everything on record about the reviews of a change."""
     for n, r in enumerate(record["rounds"], 1):
-        print(f"round {n}, {r['when']}, at {r['commit'][:8]}: {r['looked']}")
-        for f in [f for part in (r, *r["closings"]) for f in part["findings"]]:
-            print(f"  {f['answer']}: {f['title']}\n    {FOLLOWS[f['answer']]}: {f['why']}")
-    last = _latest(record["rounds"][-1])
+        print(f"\nround {n}, {r['when']}, at {r['commit'][:8]}: {choose.plain(r['looked'])}")
+        _show([f for part in (r, *r["closings"]) for f in part["findings"]])
+    for d in record["decisions"]:
+        print(f"\ndecided by a person, {d['when']}: {WHAT[d['what']]}\n    because: {choose.plain(d['why'])}")
+
+
+def _choose(record, offer, facts):
+    """What the person decides, and why, or None. Nothing but a choice of theirs counts."""
+    start = list(WHAT).index(offer["what"]) if offer else 3
+    both = [f"{text[0].upper()}{text[1:]}: {LEADS[what]}" for what, text in WHAT.items()]
+    choices = [c + " (suggested)" if offer and n == start else c for n, c in enumerate(both)]
+    rest = ("Show everything, and ask again", "Change nothing", "Decide with a reason in your own words")
+    while True:
+        at = choose.pick("What do you want?", [*choices, *rest], start)
+        if at is None or at == 3:
+            return None
+        if at < 2:
+            what = list(WHAT)[at]
+            return what, offer["why"] if offer and offer["what"] == what else f"they knew this: {'; '.join(facts)}"
+        if at == 2:
+            _show_all(record)
+        elif why := choose.line("Your reason, in any language: "):
+            at = choose.pick(f"Because: {why}. What do you want?", [*both, "Change nothing"], 2)
+            return (list(WHAT)[at], why) if at in (0, 1) else None
+
+
+def decide(project, folder=None):
+    """Lets the person decide about a change whose rounds are used up, or about a finding that nobody
+    could show. It needs a terminal, so that an agent does not decide by itself. Without a folder, it is about
+    what waits."""
+    no_person = "NOT DECIDED: only a person can, in a terminal: jig decide"
+    if folder is None:
+        choose.person(no_person)
+        folder = evidence.one_of(
+            _to_decide(project), "NOT DECIDED: nothing waits for you. For another change: jig decide DIR"
+        )
+    git = project.at(folder)
+    record, kind = _reviewed(project, git, "NOT DECIDED"), _kind(project)
+    choose.person(no_person)
+    last, tip, offer = _latest(record["rounds"][-1]), git.head(), suggestion(project, git)
+    facts, still = _facts(project, git, record), [*_reals(record["rounds"][-1]), *open_questions(record)]
+    print(f"{evidence.about(git)}\n\nWhat jig knows:")
+    for text in facts:
+        print(f"  {text}")
+    if still:
+        print("\nStill open:")
+        _show(still)
     if not _same(git, last):
-        print(f"The change is another one since then. See: git -C {git.folder} diff {last['commit'][:8]}")
-    if ask is None:
-        if not sys.stdin.isatty():
-            raise Refused("NOT DECIDED: only a person can, in a terminal: jig decide DIR")
-        ask = input
-    what = {"1": "round", "2": "good"}.get(
-        ask("1: one more round. 2: it is good enough as it is now. Anything else: nothing. ").strip()
-    )
-    if not what:
+        print(f"\nThe change since then: git -C {choose.plain(str(git.folder))} diff {last['commit'][:8]}")
+    if offer:
+        print(f"\nThe lead suggests: {WHAT[offer['what']]}\n  Its reason, not checked by jig: {offer['why']}")
+    decided = _choose(record, offer, facts)
+    if not decided:
         raise Refused("NOT DECIDED: nothing was changed")
-    why = ask("Why, in a few words: ").strip()
-    if len(why.split()) < 3:
-        raise Refused("NOT DECIDED: the reason is missing, and nothing was changed")
+    if git.head() != tip or not git.clean() or _record(project, git.branch()) != record:
+        raise Refused("NOT DECIDED: the change or its review is another one by now, so look again")
+    what, why = decided
     asked = [[f["title"], f["why"]] for f in open_questions(record)] if what == "good" else []
-    record["decisions"].append({"when": now(), "what": what, "why": why, "commit": git.head(), "asked": asked})
-    project.state.put("reviews", branch, record)
+    record["decisions"].append({"when": now(), "what": what, "why": why, "commit": tip, "asked": asked})
+    record.pop("suggestion", None)
+    project.state.put("reviews", git.branch(), record)
     if what == "good":
         evidence.record(project, git, NAME, kind.belongs_to, f"a person decided: {why}")
     else:

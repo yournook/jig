@@ -6,7 +6,7 @@ from .patterns import matches
 
 # Work of these kinds changes nothing that anybody notices, so the tests of before have to stay.
 KEEP = ("mechanical-change", "refactoring", "split-module")
-# A person can agree to it all the same: `jig agree old-tests DIR`.
+# A person can agree to it all the same: `jig agree`.
 OLD_TESTS = "old-tests"
 
 

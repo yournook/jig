@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from jig import nook, project, ship  # noqa: E402
+from jig import choose, nook, project, ship  # noqa: E402
 from jig.cli import main  # noqa: E402
 
 NOOK_TOML = """\
@@ -325,9 +325,33 @@ class World(unittest.TestCase):
     def project(self):
         return project.find(self.clone)
 
+    @contextlib.contextmanager
+    def person(self, *said):
+        """A person at a terminal. They choose by the first words of a choice, take the marked one with "", leave
+        with None, and type a line where one is read. Gives what they see, and the choices of each list."""
+        said, out = iter(said), io.StringIO()
+        out.lists = []
+
+        def pick(question, choices, start):
+            out.lists.append(list(choices))
+            word = next(said)
+            out.write(f"{question}\n" + "".join(f"  {c}\n" for c in choices))
+            if not word:
+                return None if word is None else start
+            return next(n for n, c in enumerate(choices) if c.startswith(word))
+
+        with (
+            unittest.mock.patch.object(choose, "person", lambda _: None),
+            unittest.mock.patch.object(choose, "pick", pick),
+            unittest.mock.patch.object(choose, "line", lambda _: next(said)),
+            contextlib.redirect_stdout(out),
+        ):
+            yield out
+        self.assertEqual(list(said), [], "the person was not asked as often as the test thought")
+
     def allow(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            project.allow(self.project(), ask=lambda _: "y")
+        with self.person("Yes"):
+            project.allow(self.project())
 
     def findings(self, *lines, looked="the whole diff, by an agent that did not write it"):
         """A file with the findings of a review."""

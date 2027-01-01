@@ -31,8 +31,9 @@ class Steps(unittest.TestCase):
         (
             {**TASK, "agree": ("ui",), "found_real": True, "behind": True, "lacks": ("a",)},
             "PERSON",
-            ("jig agree ui /w",),
+            ("jig agree",),
         ),
+        ({**TASK, "suggested": True, "found_real": True, "lacks": ("a",)}, "PERSON", ("jig decide",)),
         ({**TASK, "found_real": True, "behind": True, "lacks": ("a",)}, "NOW", ('nook task resume 3 "$(cat FILE)"',)),
         ({**TASK, "behind": True, "lacks": ("a", "b")}, "NOW", ("git -C /w merge --no-edit origin/main",)),
         ({**TASK, "lacks": ("a", "b"), "gates_on_tip": False}, "NOW", ("a", "b")),
@@ -58,7 +59,7 @@ class Steps(unittest.TestCase):
             ("nook task fix 3",),
         ),
         ({**PULL, "changes_asked": True}, "NOW", ("gh pr view 7 --comments",)),
-        ({**PULL, "question": True, "merges_itself": True}, "PERSON", ("jig decide /w",)),
+        ({**PULL, "question": True, "merges_itself": True}, "PERSON", ("jig decide",)),
         ({**PULL, "merges_itself": True}, "WAIT", ()),
         (PULL, "PERSON", ("gh pr view 7 --web",)),
         # One with an older commit.

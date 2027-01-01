@@ -112,7 +112,7 @@ After `jig install`, Git won't push anything from this clone that jig hasn't che
 | watch and learn | `watch`, `conflicts`, `hot`, `rework` |
 | set it up | `init`, `allow`, `install`, `uninstall`, `guide`, `rules`, `test` |
 
-`jig COMMAND --help` tells you what a command changes. Commands that start or change something have `--dry-run`. When jig refuses, it says why and what to do, and exits with 1.
+`jig COMMAND --help` tells you what a command changes. Commands that start or change something have `--dry-run`. When jig asks you something, you choose from a list. When it refuses, it says why and what to do, and exits with 1.
 
 ## Documents
 

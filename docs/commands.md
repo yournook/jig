@@ -2,6 +2,8 @@
 
 `jig COMMAND --help` tells you what a command changes. Commands that start or change something have `--dry-run`, and `-C DIR` runs jig as if you were in another folder. When jig refuses, it says why and what to do, and exits with 1.
 
+`jig decide`, `jig agree`, and `jig allow` ask you something, and only in a terminal. You choose from a short list: move the mark with Up and Down and press Enter, or press the number. Esc, `q`, or Ctrl-C leaves, and nothing changes. If the terminal can't draw the list again, as with `TERM=dumb`, type the number and press Enter. With `NO_COLOR` set, the list has no bold text.
+
 ## What comes next
 
 **`jig next [WHAT]`** gives you the next step for each piece of open work, with the reason and the command. It works this out from its records, Git, nook, and GitHub, so nobody has to keep track by hand. The same state always gives the same answer.
@@ -197,13 +199,15 @@ After the second round, a small correction needs neither another round nor your 
 
 In that case the change is too large or has the wrong shape. Make it simpler, or split it and start the smaller part on a new branch. You can also decide yourself:
 
-**`jig decide DIR`** is for you and needs a terminal. It shows the rounds and asks whether you want another one or whether the change is good enough now. It records your reason. There has to have been a review before you can use it.
+**`jig decide`** is for you and needs a terminal. It finds the change that waits for you, or lets you choose if there are several. `jig decide DIR` is about a particular one. It shows what is still open, how much has changed since the last round, and what the lead suggests. Then you choose: one more round, or good enough as it is now. You can also look at all rounds first, change nothing, or type a reason of your own in any language. Otherwise, jig records the lead's reason if you follow the suggestion, or what it knew about the change if you don't. There has to have been a review before you can use it.
+
+**`jig decide DIR --suggest round --because WHY`** is for the lead and prepares that decision, or `--suggest good`. It keeps the suggestion and its reason for you to see, and decides nothing, not even in a terminal. `jig next` then says `PERSON`. The suggestion lapses with the next round or the next change.
 
 ## Evidence
 
 **`jig evidence NAME DIR [-- ARGS]`** runs the command for a piece of evidence and records it if the command exits with 0. It refuses if something isn't committed, the base branch isn't merged in, or the files changed while it ran.
 
-**`jig agree NAME DIR`** is for you and needs a terminal, so an agent can't answer. It is for evidence with `person = true`: it runs the command, shows you the output, and asks whether you want the change. Your answer holds for the current contents of the files. If one of them changes again, jig asks again, but changes elsewhere don't matter. Have the agent commit just these files first, for example a drawing of the screen, so that you can say no before anything is built. Other files may have uncommitted changes meanwhile.
+**`jig agree`** is for you and needs a terminal, so an agent can't answer. It is for evidence with `person = true`: it runs the command, shows you the output, and asks whether you want the change. It finds what waits for you, or lets you choose if that is more than one thing. To name it yourself, use `jig agree NAME DIR`. Your answer holds for the current contents of the files. If one of them changes again, jig asks again, but changes elsewhere don't matter. Have the agent commit just these files first, for example a drawing of the screen, so that you can say no before anything is built. Other files may have uncommitted changes meanwhile.
 
 **`jig note NAME DIR TEXT`** records evidence that has no command and isn't a review. The text needs at least four words. If the evidence has a command, `note` refuses.
 
@@ -221,7 +225,7 @@ A pull request of the kind `performance` needs such a record for its last commit
 - its kind is `performance` and no measurement shows a clear gain,
 - its kind is `bug-fix` and it adds nothing to a test. If there can't be one, say why with `jig note no-test DIR TEXT`,
 - it was started with `jig start` or `jig work`, and a step of `jig step` is open,
-- its kind is `refactoring`, `split-module`, or `mechanical-change`, and a line of an old test is gone. `jig agree old-tests DIR` shows you these lines and asks. Lines that moved to another test file don't count,
+- its kind is `refactoring`, `split-module`, or `mechanical-change`, and a line of an old test is gone. `jig agree` shows you these lines and asks. Lines that moved to another test file don't count,
 - a merge conflict marker is left in a file.
 
 ## Pull requests
@@ -258,7 +262,7 @@ Pull requests only merge by themselves if `auto_merge` in `jig.toml` allows it. 
 
 **`jig init`** writes `jig.toml` and a draft of the project goals, unless they already exist. `jig init --person` writes your personal settings.
 
-**`jig allow`** shows the commands that the repository would run on your computer and asks you to agree. It needs a terminal. Run it again after every change to `jig.toml`, `nook.toml`, or `.jig/`. See [Safety and limits](safety.md).
+**`jig allow`** shows the commands that the repository would run on your computer and asks you to agree. It needs a terminal, and the mark is on "No" at first. Run it again after every change to `jig.toml`, `nook.toml`, or `.jig/`. See [Safety and limits](safety.md).
 
 **`jig install`** adds a commit hook and a push hook to this clone. If you use nook, it also adds an agent to `~/.nook/nook.toml`. It shows you what it writes. If the clone already has other hooks, it refuses and tells you which lines to add by hand. `--no-hooks` installs only the agent. That agent is a copy of the first one in your `nook.toml` with jig's instructions, so it has the same permissions, plus whatever `tools` adds. If you move the jig folder, run `install` again in each clone.
 

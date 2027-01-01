@@ -6,13 +6,13 @@ import json
 import os
 import re
 import shutil
-import sys
 import time
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from . import choose
 from . import settings as conf
 from .git import Git
 from .github import GitHub, parse_remote
@@ -228,7 +228,7 @@ def free_gb(folder):
     return shutil.disk_usage(folder).free >> 30
 
 
-def allow(project, ask=None):
+def allow(project):
     """Shows what the repository brings, and records that the person agrees. It needs a terminal, so
     that an agent does not agree by itself."""
     if project.problem:
@@ -236,34 +236,38 @@ def allow(project, ask=None):
     if project.allowed():
         print("nothing here needs your permission, or you have given it already")
         return
-    found = project.settings
-    print(f"{project.clone} brings these files:")
+    # Only what is shown here is allowed, and not what somebody writes while the person reads.
+    found, digest = project.settings, project.digest()
+
+    def shown(text):
+        # A new line in a command gets a mark, so that what follows does not look like an entry of this list.
+        return choose.visible(str(text)).replace("\n", "\n    | ")
+
+    print(f"{shown(project.clone)} brings these files:")
     for f in project._brought():
-        print(f"  {os.path.relpath(f, project.clone)}")
+        print(f"  {shown(os.path.relpath(f, project.clone))}")
     print("\njig would run these commands, with all of your rights:")
     for c in found.checks:
-        print(f"  check {c.name}: {c.command}")
+        print(f"  check {shown(c.name)}: {shown(c.command)}")
     for e in found.evidence:
         if e.command:
-            print(f"  evidence {e.name}: {e.command}")
+            print(f"  evidence {shown(e.name)}: {shown(e.command)}")
     if found.test:
-        print(f"  test: {found.test.command}")
+        print(f"  test: {shown(found.test.command)}")
         if found.test.share:
-            print(f"    with links to {', '.join(found.test.share)}")
+            print(f"    with links to {shown(', '.join(found.test.share))}")
     if found.tools:
-        print(f"\nIts agents may use without asking: {', '.join(found.tools)}")
+        print(f"\nIts agents may use without asking: {shown(', '.join(found.tools))}")
     if found.instructions:
-        print(f"Its agents are told what is in {found.instructions}")
+        print(f"Its agents are told what is in {shown(found.instructions)}")
     if (project.clone / conf.GOALS).is_file():
         print(f"Its agents are told what is in {conf.GOALS}")
     if found.auto_merge:
         print("Pull requests would merge by themselves once CI has passed")
     print("\nRead the files first. The scripts that these commands start count as well.")
-    if ask is None:
-        if not sys.stdin.isatty():
-            raise Refused("NOT ALLOWED: only a person can agree, in a terminal: jig allow")
-        ask = input
-    if ask("Allow all of it, until one of these files changes? [y/N] ").strip().lower() not in ("y", "yes"):
+    choose.person("NOT ALLOWED: only a person can agree, in a terminal: jig allow")
+    choices = ("No, allow nothing", "Yes, allow all of it, until one of these files changes")
+    if choose.pick("Do you allow all of this?", choices, 0) != 1:
         raise Refused("NOT ALLOWED: nothing was changed")
-    project.state.put("allowed", project.digest(), {"when": now()})
+    project.state.put("allowed", digest, {"when": now()})
     print("allowed")

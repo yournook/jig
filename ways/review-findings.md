@@ -47,11 +47,11 @@ tested by: the job lint of CI
 - If you notice something else that is real, never leave it out because of the rounds. Add it as `real:` with `shown by:`, correct it, and close it in the same file. What you cannot show and is about safety, lost data, or a secret is still an `ask:`.
 - At most 100 lines outside of tests may have changed since the last round, all corrections together. The project can set another limit.
 
-If it is more than that, stop correcting. The design or the size of the change is the fault: make it simpler, or cut it and begin the smaller part on a new branch. Otherwise the person decides with `jig decide DIR`: one more round, or good enough as it is. Tell them what is open and what you would do.
+If it is more than that, stop correcting. The design or the size of the change is the fault: make it simpler, or cut it and begin the smaller part on a new branch. Otherwise the person decides: one more round, or good enough as it is. Prepare that, so that they only choose: `jig decide DIR --suggest round --because WHY`, or `--suggest good`. WHY is for the person, in their language, and says in a sentence what you would do and what could go wrong. Then ask them to run `jig decide`.
 
 ## Done when
 - Every finding has an answer, nothing real is left, and `jig review` has said `noted review`.
-- The person knows of each `ask`.
+- The person knows of each `ask`, with what you suggest: `jig decide DIR --suggest good --because WHY`, or `round`.
 
 ## Usual mistakes
 - Everything is accepted, to be polite. A wrong finding makes good code worse.

@@ -142,16 +142,13 @@ class Kinds(World):
         self.claim("feature")
         self.lets("check", t)
         self.claim("refactoring")
-        self.refuses("check", t, says="a person has to agree, in a terminal: jig agree old-tests")
+        self.refuses("check", t, says="a person has to agree, in a terminal: jig agree")
         self.refuses("note", "old-tests", t, "it tested only the inside", says="only a person can agree")
         self.refuses("evidence", "old-tests", t, says="only a person can agree")
-        self.lets(
-            "next", "own", says=f"PERSON   own: only a person can agree to this\n         jig agree old-tests {t}"
-        )
+        self.lets("next", "own", says="PERSON   own: only a person can agree to this: old-tests\n         jig agree\n")
         self.lets("step", t, says="  - self.assertEqual(add(1, 2), 3)")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            evidence.agree(self.project(), t, "old-tests", ask=lambda _: "yes")
+        with self.person("Yes") as out:
+            evidence.agree(self.project())
         self.assertIn("  - self.assertEqual(add(1, 2), 3)", out.getvalue())
         self.lets("check", t, says="a person agreed")
 

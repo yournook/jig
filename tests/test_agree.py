@@ -1,15 +1,14 @@
 """What only a person agrees to, and the program that shows the screens of nook."""
 
-import contextlib
 import importlib.util
-import io
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 from world import ROOT, World
 
-from jig import evidence, settings
+from jig import choose, evidence, settings
 from jig.run import Refused
 
 SCREENS = ROOT / "examples" / "nook" / "jig" / "screens.py"
@@ -31,14 +30,13 @@ command = "echo seen"
 """
 
     def answer(self, folder, said, name="screens"):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            evidence.agree(self.project(), folder, name, ask=lambda _: said)
+        with self.person(*([said] if isinstance(said, str | None) else said)) as out:
+            evidence.agree(self.project(), folder, name)
         return out.getvalue()
 
     def test_only_a_person_agrees_and_that_holds_for_the_files(self):
         t = self.tree("own", {"docs/a.md": "drawn\n"})
-        self.refuses("check", t, says="a person has to agree, in a terminal: jig agree screens")
+        self.refuses("check", t, says="a person has to agree, in a terminal: jig agree")
         self.refuses("evidence", "screens", t, says="only a person can agree")
         self.refuses("note", "screens", t, "the person said that it is fine", says="has a command")
         done = subprocess.run(
@@ -50,11 +48,12 @@ command = "echo seen"
         )
         self.assertEqual(done.returncode, 1)
         self.assertIn("this is not a terminal, and only a person can agree", done.stderr)
-        for no in ("", "no", "the title is too long"):
+        for no in ("", "Not now", None, ("No, ", ""), ("No, ", None)):
             self.assertRaisesRegex(Refused, "nothing was recorded", self.answer, t, no)
+        self.assertRaisesRegex(Refused, "Give this to the agent: 題名が長い", self.answer, t, ("No, ", "題名が長い"))
         self.refuses("check", t, says="a person has to agree")
-        said = self.answer(t, "yes")
-        self.assertIn("the new screen", said)
+        said = self.answer(t, "Yes")
+        self.assertIn(r"the new screen\x1b[2J", said)
         self.assertNotIn("\x1b", said)
         self.lets("check", t, says="a person agreed")
         # The rest of the change comes after it, and the base branch too.
@@ -72,24 +71,57 @@ command = "echo seen"
         self.commit(t)
         self.refuses("check", t, says="a person has to agree")
 
+    def test_without_a_name_it_is_about_what_waits(self):
+        def agree(*said):
+            with self.person(*said) as out:
+                evidence.agree(self.project())
+            return out.getvalue()
+
+        self.assertRaisesRegex(Refused, "nothing waits for you", agree)
+        self.tree("plain", {"app/add.py": "x = 1\n"})
+        self.tree("one", {"docs/a.md": "drawn\n"})
+        self.refuses("agree", says="only a person can agree. They open one, and run there: jig agree")
+        self.assertRaisesRegex(Refused, "nothing was recorded", agree, "")
+        self.tree("two", {"docs/b.md": "drawn\n"})
+        for no in ("", None, "Nothing now"):
+            self.assertRaisesRegex(Refused, "nothing was changed", agree, no)
+        said = agree("screens of two: Change", "Yes")
+        self.assertIn("  screens of one: Change\n  screens of two: Change\n  Nothing now\n", said)
+        self.assertIn("the new screen", said)
+        self.assertIn("two: Change. Do you want its screens", said)
+        self.assertIn("one: Change. Do you want its screens", agree("Yes"))
+        self.assertRaisesRegex(Refused, "nothing waits for you", agree)
+
+    def test_what_changes_while_the_person_looks(self):
+        t = self.tree("own", {"docs/a.md": "drawn\n"})
+
+        def pick(*_):
+            self.commit(t, files={"docs/a.md": "other\n"})
+            return 0
+
+        again = self.assertRaisesRegex(Refused, "look again")
+        with self.person(), unittest.mock.patch.object(choose, "pick", pick), again:
+            evidence.agree(self.project())
+        self.refuses("check", t, says="a person has to agree")
+
     def test_work_that_goes_on_elsewhere_does_not_keep_the_person_from_agreeing(self):
         t = self.tree("own", {"docs/a.md": "drawn\n", "app/add.py": "x = 1\n"})
         (t / "docs/new.md").write_text("not committed\n")
-        self.assertRaisesRegex(Refused, "commit these first.*docs/new.md", self.answer, t, "yes")
+        self.assertRaisesRegex(Refused, "commit these first.*docs/new.md", self.answer, t, "Yes")
         (t / "docs/new.md").unlink()
         (t / "app/add.py").write_text("x = 2\n")
         (t / "app/new.py").write_text("y = 1\n")
-        self.answer(t, "yes")
+        self.answer(t, "Yes")
         self.commit(t)
         self.lets("check", t, says="a person agreed")
 
     def test_when_there_is_nothing_to_agree_to(self):
         t = self.tree("own", {"app/add.py": "x = 1\n"})
         self.lets("check", t)
-        self.assertRaisesRegex(Refused, "nothing changes in docs", self.answer, t, "yes")
-        self.assertRaisesRegex(Refused, "nobody has to agree to plain", self.answer, t, "yes", "plain")
+        self.assertRaisesRegex(Refused, "nothing changes in docs", self.answer, t, "Yes")
+        self.assertRaisesRegex(Refused, "nobody has to agree to plain", self.answer, t, "Yes", "plain")
         self.commit(t, files={"docs/a.md": "x\n", "fail": ""})
-        self.assertRaisesRegex(Refused, "what would show it failed", self.answer, t, "yes")
+        self.assertRaisesRegex(Refused, r"what would show it failed:\nthe new screen\\x1b\[2J", self.answer, t, "Yes")
 
     def test_evidence_about_files_stays_while_they_do(self):
         t = self.tree("own", {"web/a.js": "x\n"})

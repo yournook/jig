@@ -53,8 +53,8 @@ For a particular kind of work, `jig ways` lists the ways and `jig way NAME` prin
 | While others work | `jig watch` in the background, and `jig conflicts` before you ship |
 | The code is there | `jig review DIR FILE` with an answer to each finding, at most two rounds; `jig evidence NAME DIR`, `jig note NAME DIR TEXT`, `jig check DIR` |
 | Something small is open after the second round, or CI failed then | correct it, and `jig review DIR FILE` with `corrected:` and `tested by:` |
-| The correction is large, or a finding could not be shown | the person runs `jig decide DIR` |
-| A screen changes, or an old test in work that changes no behavior | the person runs `jig agree NAME DIR`, best before the rest is built |
+| The correction is large, or a finding could not be shown | prepare it with `jig decide DIR --suggest round --because WHY`, or `good`, then the person runs `jig decide` and chooses |
+| A screen changes, or an old test in work that changes no behavior | the person runs `jig agree`, best before the rest is built |
 | Everything is there | `jig ship TASK FILE`, or `jig open DIR BRANCH TITLE FILE` |
 | CI failed | `jig way failed-ci`, then once `jig push DIR BRANCH WHY`, or `jig rerun RUN` if the machine was at fault |
 | It is merged | `jig merged ISSUE`, or `jig merged BRANCH`, which also removes a worktree of `jig work`; after ten of them `jig rework` and `jig hot` |

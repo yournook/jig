@@ -13,7 +13,7 @@ When: the same small change has to be made in very many places, such as a new na
 ## Done when
 - The search for the old form finds nothing, or the rest is listed with the reason.
 - The number of changed places is the one that you counted.
-- Old tests that the change goes through are shown to a person, who agrees to all of them at once: `jig agree old-tests DIR`.
+- Old tests that the change goes through are shown to a person, who agrees to all of them at once: `jig agree`.
 - Something refuses the old form from now on, such as a rule of the linter.
 
 ## Usual mistakes

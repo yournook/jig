@@ -4,7 +4,7 @@
 
 **The commands in `jig.toml` and the gates in `nook.toml` are code from the repository, and they run with your full permissions.** There is no sandbox around them, and any repository you clone can contain such files.
 
-That is why jig runs none of them until you agree with `jig allow`. Your agreement is for one repository and for the current contents of `jig.toml`, `nook.toml`, the `.jig/` folder, and the file named in `agent.instructions`. If one of them changes, you have to agree again. `jig allow` needs a terminal, so an agent can't agree for you. jig doesn't look at scripts elsewhere that these commands start, so read those yourself.
+That is why jig runs none of them until you agree with `jig allow`. Your agreement is for one repository and for the current contents of `jig.toml`, `nook.toml`, the `.jig/` folder, and the file named in `agent.instructions`. If one of them changes, you have to agree again. `jig allow` needs a terminal, so an agent can't agree for you. It writes control characters out, such as `\x1b`, so a command can't hide itself on the screen. jig doesn't look at scripts elsewhere that these commands start, so read those yourself.
 
 jig itself only talks to Git, `gh`, and nook if it is installed. It stores its records in `~/.local/state/jig/HOST/OWNER/NAME`, the queue in `~/.local/state/jig/queue`, and compiled Python files in `~/.local/state/jig/python`.
 
@@ -13,6 +13,7 @@ jig itself only talks to Git, `gh`, and nook if it is installed. It stores its r
 ### Agents that work around it
 
 - **An agent with a shell can bypass everything here.** It can use `JIG_BY_HAND=1` or `git push --no-verify`, write a record itself, or fake a terminal. jig's commands help an agent that forgets something, but they can't stop one that wants out. Use GitHub's branch protection for anything that must never happen.
+- **A suggestion is only a text.** With `jig decide DIR --suggest`, an agent writes what it would do and why. jig shows you that as its suggestion, and doesn't check the reason.
 - **The hooks belong to one clone.** Another clone doesn't have them, and neither does the GitHub website.
 
 ### Reviews and tests

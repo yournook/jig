@@ -97,6 +97,7 @@ ALONE = (
     },
 )
 FOLDER = ("dir", {"help": "the worktree with the change"})
+WAITING = ("dir", {"nargs": "?", "help": "the worktree with the change, if it is not the one that waits for you"})
 MILESTONE = ("--milestone", {"help": "instead of that of the issue that the text closes"})
 
 
@@ -243,6 +244,16 @@ def _beginning(command):
     )
 
 
+def _decide(p, a):
+    """The lead prepares a decision, and a person decides."""
+    if not a.suggest and a.because is None:
+        review.decide(p, a.dir)
+    elif a.suggest and a.because is not None and a.dir:
+        review.suggest(p, a.dir, a.suggest, a.because)
+    else:
+        raise Refused("NOT SUGGESTED: it needs all of this: jig decide DIR --suggest round|good --because WHY")
+
+
 def _proof(command):
     """What has to be there before a pull request."""
     command(
@@ -259,9 +270,12 @@ def _proof(command):
     command(
         "decide",
         "Asks you, in a terminal, about a change whose rounds are used up or about a finding that nobody could show: "
-        "one more round, or good enough as it is.",
-        lambda p, a: review.decide(p, a.dir),
-        FOLDER,
+        "one more round, or good enough as it is. You choose from a list. Without DIR, it is about the change that waits "
+        "for you. With --suggest, which is for the lead, it asks and decides nothing, and only keeps the suggestion for you.",
+        _decide,
+        WAITING,
+        ("--suggest", {"choices": list(review.WHAT), "help": "for the lead: what you would do"}),
+        ("--because", {"metavar": "WHY", "help": "for the lead: your reason, which the person reads"}),
         where="dir",
     )
     command(
@@ -279,10 +293,10 @@ def _proof(command):
         "agree",
         "Shows you, in a terminal, what a change makes of the files of a piece of evidence with `person = true`, such as "
         "the screens, and asks whether you want that. An agent cannot. Commit only those files first, and nobody builds "
-        "what you do not want.",
+        "what you do not want. Without NAME and DIR, it is about what waits for you.",
         lambda p, a: evidence.agree(p, a.dir, a.name),
-        ("name", {}),
-        FOLDER,
+        ("name", {"nargs": "?", "default": ""}),
+        WAITING,
         where="dir",
     )
     command(
@@ -541,7 +555,7 @@ def _project(a):
     if a.do in NO_PROJECT:
         return None
     try:
-        found = project.find(a.dir if a.where else a.at, lenient=a.do in LENIENT)
+        found = project.find(a.dir if a.where and a.dir else a.at, lenient=a.do in LENIENT)
     except Refused:
         if a.do == "queue":
             return None
@@ -579,7 +593,7 @@ def act(a):
     if a.do == "init":
         init.init(a.at, a.person, a.dry)
         return 0
-    if a.where:
+    if a.where and a.dir:
         a.dir = Path(a.at, os.path.expanduser(a.dir)).resolve()
     code = a.act(_project(a), a)
     return code or 0 if a.do == "queue" else 0

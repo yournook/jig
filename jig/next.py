@@ -50,6 +50,7 @@ class Seen:
     lacks: tuple = ()  # What has to be on record and is not, each as a command.
     found_real: bool = False  # The last review found something, and it is not corrected yet.
     question: bool = False  # A finding waits for the person.
+    suggested: bool = False  # The lead has prepared a decision for the person.
     pull: int | None = None
     pull_on_tip: bool = True
     ci: str = "passed"  # Or `running` or `failed`.
@@ -105,9 +106,9 @@ def _towards_pull(s):
     if not s.clean:
         return Step(NOW, "proof", "something is not committed", (f"git -C {s.folder} status --short",))
     if s.agree:
-        return Step(
-            PERSON, "person", "only a person can agree to this", tuple(f"jig agree {a} {s.folder}" for a in s.agree)
-        )
+        return Step(PERSON, "person", f"only a person can agree to this: {', '.join(s.agree)}", ("jig agree",))
+    if s.suggested:
+        return Step(PERSON, "person", "only a person can decide this, and a suggestion is ready", ("jig decide",))
     if s.found_real:
         send = f'nook task resume {s.task} "$(cat FILE)"' if s.task else f"jig review {s.folder} FILE"
         why = "the review found something real" + (
@@ -163,7 +164,7 @@ def _pull(s):
             PERSON,
             "person",
             f"a finding waits for a decision before #{s.pull} is merged",
-            (f"jig decide {s.folder}",) if s.folder else (),
+            ("jig decide",) if s.folder else (),
         )
     if s.merges_itself:
         return Step(WAIT, "wait", f"#{s.pull} merges by itself")
@@ -229,6 +230,7 @@ def _of_tree(project, folder, tip):
         "found_real": any(e.name == review.NAME and not e.command for e, _ in lacks)
         and review.found_real(project, git),
         "question": bool(review.questions(project, branch)),
+        "suggested": bool(review.suggestion(project, git)),
     }
 
 

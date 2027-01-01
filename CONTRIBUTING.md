@@ -7,6 +7,7 @@
 | `jig/cli.py` | the commands with their arguments and help texts, grouped as in `parser` |
 | `jig/project.py`, `settings.py` | what jig knows about a project and how it reads `jig.toml` |
 | `jig/git.py`, `github.py`, `nook.py`, `run.py` | the only places that start other programs |
+| `jig/choose.py` | the only place where a person answers |
 | the other files in `jig/` | one per command or group of commands |
 | `agent/`, `ways/`, `playbooks/`, `templates/` | the texts that agents and people get as files |
 | `examples/` | example settings |
@@ -35,6 +36,8 @@ uvx pyright jig bin
 - `work`, `start`, and `open` are stopped before each change they make. Running the same command again continues from there or says how to.
 - From every state that a piece of work can be in, `jig next` leads to a merge.
 
-If you add a command or a state, add it to one of these. The tests work in temporary folders with a fake `gh` and a fake `nook`, so you don't need nook to run them.
+If you add a command or a state, add it to one of these. `test_choose.py` presses real keys in a terminal of its own. In the other tests, `person` in `world.py` chooses.
+
+The tests work in temporary folders with a fake `gh` and a fake `nook`, so you don't need nook to run them.
 
 Everything jig uses from nook by name, such as commands and JSON fields, is listed in `jig/nook.py`. To check that list against a new version of nook, run `python3 tests/nook_source.py DIR` with the folder of its source.

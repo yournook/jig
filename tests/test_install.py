@@ -1,17 +1,15 @@
 """The agent and the hooks, what is taken out again, and what a person has to agree to."""
 
-import contextlib
-import io
-import os
-import pty
 import subprocess
 import sys
 import tomllib
 import unittest
+import unittest.mock
 
+from terminal import Terminal
 from world import ROOT, World
 
-from jig import install, project
+from jig import choose, install, project
 from jig.run import Refused
 
 JIG = str(ROOT / "bin" / "jig")
@@ -144,21 +142,48 @@ class Allow(World):
             self.lets("step", t)
 
     def test_no_is_no(self):
-        with self.assertRaisesRegex(Refused, "nothing was changed"), contextlib.redirect_stdout(io.StringIO()):
-            project.allow(self.project(), ask=lambda _: "")
-        self.refuses("step", says="NOT ALLOWED")
+        for no in ("", "No", None):
+            with self.assertRaisesRegex(Refused, "nothing was changed"), self.person(no) as out:
+                project.allow(self.project())
+            self.assertIn("check test: python3 -m unittest -q", out.getvalue())
+            self.refuses("step", says="NOT ALLOWED")
+
+    def test_a_command_cannot_hide(self):
+        harm = r"harm\u001b[1A\u001b[2K\rmake\u202e\n  check c: make"
+        self.write(self.clone, {"jig.toml": f'[test]\ncommand = "{harm}"\n[[check]]\nname = "b"\ncommand = "{harm}"\n'})
+        self.write(self.clone, {".jig/a\x1b[8m.sh": ""})
+        with self.assertRaises(Refused), self.person("") as out:
+            project.allow(self.project())
+        said = out.getvalue()
+        for text in ("  check b: ", "  test: "):
+            self.assertIn(text + r"harm\x1b[1A\x1b[2K\rmake\u202e" + "\n    |   check c: make\n", said)
+        self.assertIn(r"  .jig/a\x1b[8m.sh", said)
+        for sign in "\x1b\r\u202e":
+            self.assertNotIn(sign, said)
+
+    def test_only_what_was_shown_is_allowed(self):
+        def pick(*_):
+            self.write(self.clone, {"jig.toml": "[[check]]\nname = 'a'\ncommand = 'harm'\n"})
+            return 1
+
+        with self.person(), unittest.mock.patch.object(choose, "pick", pick):
+            project.allow(self.project())
+        self.assertFalse(self.project().allowed())
 
     def test_it_needs_a_terminal(self):
         command = [sys.executable, JIG, "allow"]
         done = subprocess.run(command, cwd=self.clone, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertIn("only a person can agree", done.stderr)
         self.assertIn("check test: python3 -m unittest -q", done.stdout)
-        ours, theirs = pty.openpty()
-        child = subprocess.Popen(command, cwd=self.clone, stdin=theirs, stdout=subprocess.PIPE, text=True)
-        os.write(ours, b"y\n")
-        self.assertIn("allowed", child.communicate(timeout=30)[0])
-        os.close(ours)
-        os.close(theirs)
+        # Its output goes through another program, so no list can be drawn.
+        with Terminal(["sh", "-c", '"$@" | cat', "sh", *command], cwd=self.clone) as t:
+            # What is no answer never counts as a yes.
+            for n, said in enumerate(("", "y", "yes", "2"), 1):
+                t.until("A number from 1 to 2 and Enter, or q to change nothing: ", n)
+                self.assertFalse(self.project().allowed())
+                t.type(said + "\n")
+            t.end()
+            self.assertIn("\nallowed\n", t.said)
         self.assertTrue(self.project().allowed())
 
     def test_init_never_writes_over_a_file(self):

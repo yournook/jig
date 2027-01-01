@@ -1,7 +1,5 @@
 """Everything that belongs to a pull request, in every order."""
 
-import contextlib
-import io
 import unittest
 from collections import deque
 
@@ -25,14 +23,13 @@ class Records(Orders):
             code, said = self.jig("review", t, self.findings())
             if code:
                 self.assertIn("it had", said)
-                with contextlib.redirect_stdout(io.StringIO()):
-                    answers = iter(("1", "one more is needed"))
-                    review.decide(self.project(), t, ask=lambda _: next(answers))
+                with self.person("One more round"):
+                    review.decide(self.project(), t)
                 self.reviewed(t)
 
         def agree():
-            with contextlib.redirect_stdout(io.StringIO()):
-                evidence.agree(self.project(), t, "screens", ask=lambda _: "yes")
+            with self.person("Yes"):
+                evidence.agree(self.project(), t, "screens")
 
         def merge():
             self.sh(t, "git", "fetch", "-q")

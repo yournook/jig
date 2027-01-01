@@ -24,7 +24,14 @@ class Next(unittest.TestCase):
                 self.assertNotEqual(said.who, UNKNOWN, s)
                 if said.rank == "ship":
                     self.assertFalse(
-                        s.lacks or s.agree or s.behind or s.found_real or not s.clean or not s.gates_on_tip, s
+                        s.lacks
+                        or s.agree
+                        or s.suggested
+                        or s.behind
+                        or s.found_real
+                        or not s.clean
+                        or not s.gates_on_tip,
+                        s,
                     )
                 if said.rank == "merge" or said.who == WAIT and "by itself" in said.why:
                     ends.add(s)
@@ -39,7 +46,7 @@ class Next(unittest.TestCase):
             self.assertGreater(len(follows), 30)
 
 
-FRESH = {"lacks": ("review", "tests"), "found_real": False, "question": False}
+FRESH = {"lacks": ("review", "tests"), "found_real": False, "question": False, "suggested": False}
 
 
 def changed(s, **more):
@@ -83,6 +90,7 @@ def successors(s, said):
         yield replace(s, lacks=())
         yield replace(s, lacks=(), question=True)
         yield replace(s, lacks=("review",), found_real=True)
+        yield replace(s, lacks=("review",), suggested=True)
     elif said.rank == "ship":
         yield replace(
             s,
@@ -101,7 +109,7 @@ def successors(s, said):
     elif said.who == NOW:  # Read what is wrong, and correct it.
         yield changed(s, clean=False)
     elif said.who == PERSON and "decide" in command:
-        yield replace(s, question=False)
+        yield replace(s, question=False, suggested=False)
 
 
 if __name__ == "__main__":

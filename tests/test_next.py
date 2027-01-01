@@ -11,6 +11,7 @@ from jig.run import Refused
 
 OWN = {"name": "own", "folder": "/w", "branch": "own"}
 TASK = {"name": "task 3", "folder": "/w", "branch": "b", "task": 3, "state": "needs_review"}
+LEFT = {**TASK, "state": "passed", "left_to_nook": True}
 PULL = {**OWN, "pull": 7}
 
 
@@ -39,6 +40,17 @@ class Steps(unittest.TestCase):
         ({**TASK, "lacks": ("a", "b"), "gates_on_tip": False}, "NOW", ("a", "b")),
         ({**TASK, "gates_on_tip": False}, "NOW", ("nook task recheck 3 --yes",)),
         (TASK, "NOW", ("jig ship 3 FILE",)),
+        # One of which the settings say that nook alone decides.
+        ({**LEFT, "clean": False}, "NOW", ("git -C /w status --short",)),
+        ({**LEFT, "agree": ("ui",), "found_real": True, "behind": True, "lacks": ("a",)}, "WAIT", ()),
+        ({**LEFT, "needs": (("push_failed", "x"),)}, "NOW", ("nook task pr 3",)),
+        ({**LEFT, "needs": (("earlier_changed", "x"), ("push_failed", "y"))}, "PERSON", ("nook status 3",)),
+        (
+            {**LEFT, "gates_on_tip": False, "found_real": True, "behind": True, "lacks": ("a",)},
+            "NOW",
+            ("nook task recheck 3 --yes",),
+        ),
+        ({**LEFT, "pull": 7}, "PERSON", ("gh pr view 7 --web",)),
         (OWN, "NOW", ('jig open /w own "TITLE" FILE',)),
         ({**OWN, "found_real": True}, "NOW", ("jig review /w FILE",)),
         ({**OWN, "changed": False}, "WAIT", ()),

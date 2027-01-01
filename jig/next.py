@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import evidence, github, kinds, lead, measure, overlap, plan, review, ship, watch
-from .nook import CLOSED, DONE, PASSED, STATES
+from .nook import CLOSED, DONE, PASSED, PUSH_FAILED, STATES
 from .run import Refused, each, together
 
 NOW, PERSON, WAIT, UNKNOWN = "NOW", "PERSON", "WAIT", "UNKNOWN"
@@ -40,6 +40,8 @@ class Seen:
     state: str = ""
     gates_failed: tuple = ()
     gates_on_tip: bool = True
+    left_to_nook: bool = False  # It passed there, and the settings ask for nothing of jig.
+    needs: tuple = ()  # Why it needs somebody all the same, as pairs of a kind and a text of nook.
     onto: str = ""  # The branch to which the work of an agent comes back.
     parts: tuple = ()  # The agents whose work comes back to this one.
     landed: bool = False  # Its last commit was merged.
@@ -105,6 +107,18 @@ def step(s):
 def _towards_pull(s):
     if not s.clean:
         return Step(NOW, "proof", "something is not committed", (f"git -C {s.folder} status --short",))
+    if s.left_to_nook:
+        if s.gates_on_tip:
+            look = f"nook status {s.task}"
+            if rest := [text for kind, text in s.needs if kind != PUSH_FAILED]:
+                return Step(PERSON, "person", f"it passed, and nook needs somebody: {'; '.join(rest)}", (look,))
+            if s.needs:
+                why = (
+                    f"it passed, and nook could not push it and does not try again. Why: `{look}`. Once that is solved"
+                )
+                return Step(NOW, "ship", why, (f"nook task pr {s.task}",))
+            return Step(WAIT, "wait", "it passed, and nook pushes it by itself")
+        s = replace(s, agree=(), suggested=False, found_real=False, behind=False, lacks=())
     if s.agree:
         return Step(PERSON, "person", f"only a person can agree to this: {', '.join(s.agree)}", ("jig agree",))
     if s.suggested:
@@ -258,6 +272,9 @@ def _see(project, name, work, landed=()):
         )
         if t["state"] in AT_WORK or t["state"] not in STATES:
             return s
+        if project.settings.passed_in_nook and t["state"] == PASSED:
+            result = project.nook.result(t["id"])
+            s = replace(s, left_to_nook=not project.began(t["branch"], result["agents"]), needs=result["needs"])
         if work.folder:
             s = replace(s, gates_on_tip=project.at(work.folder).head() == t["commit"])
     if work.pull:

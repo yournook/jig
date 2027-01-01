@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 from . import effects, ship, take, ways
+from .nook import Nook, not_passed
 from .project import home
 from .run import Refused
 
@@ -255,20 +256,62 @@ def uninstall(project, dry=False):
 
 
 BY_HAND = "JIG_BY_HAND"
+# How long the hook waits for nook, which can be waiting for this very push.
+ANSWER_SECONDS = 10
+
+
+def _passed_in_nook(project, why):
+    """Gives the question whether a commit passed in nook as a task that does not go by the rules of jig. No answer is a
+    no. The reason of each no goes into `why`."""
+    nook = Nook(project.clone, ANSWER_SECONDS)
+
+    def reason(commit, branch):
+        if branch == project.settings.base:
+            return "no task is a push to the base branch"
+        if nook.absent:
+            return nook.absent + ("" if shutil.which("nook") else ", or not in the PATH that this push has")
+        task = nook.task_of(branch)
+        if not task:
+            return "nook has no open task on this branch"
+        result = nook.result(task["id"])
+        if project.began(branch, result["agents"]):
+            return f"jig began this task, or its agent worked on it, so it needs jig ship {task['id']}"
+        return not_passed(result, commit)
+
+    def ask(commit, branch):
+        try:
+            said = reason(commit, branch)
+        except (Refused, ValueError) as e:
+            said = f"nobody knows whether it passed: {e}"
+        if said:
+            why.append(f"{branch}: {said}")
+        return not said
+
+    return ask
 
 
 def pre_push(project):
-    """The hook: refuses a commit that `open`, `ship`, or `push` has not checked."""
+    """The hook: refuses a commit that `open`, `ship`, or `push` has not checked, and that no setting lets through."""
     if os.environ.get(BY_HAND):
         return
-    # A file that nobody has agreed to does not decide which branches are free.
-    free = project.settings.free_branches if project.allowed() else ()
-    known = lambda commit: project.state.get("pushes", commit) is not None  # noqa: E731
-    bad = ship.refused_pushes(sys.stdin.read().splitlines(), known, free)
+    # A file that nobody has agreed to does not decide what is let through.
+    allowed, why = project.allowed(), []
+    free = project.settings.free_branches if allowed else ()
+    passed = _passed_in_nook(project, why) if allowed and project.settings.passed_in_nook else None
+
+    def let_through(commit, branch):
+        return project.state.get("pushes", commit) is not None or bool(passed and passed(commit, branch))
+
+    bad = ship.refused_pushes(sys.stdin.read().splitlines(), let_through, free)
     if bad:
+        more = ""
+        if passed:
+            more = f". `passed_in_nook` does not let it through: {'; '.join(why)}"
+        elif shutil.which("nook") and not all(map(project.began, bad)):
+            more = ". To let through what passes in nook: `passed_in_nook` in jig.toml, and then jig allow"
         raise Refused(
             f"NOT PUSHED: {' '.join(bad)}: jig has not checked this commit. For an agent: jig open, ship, or push. "
-            f"For a person: {BY_HAND}=1 git push ..."
+            f"For a person: {BY_HAND}=1 git push ...{more}"
         )
 
 

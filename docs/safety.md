@@ -40,4 +40,5 @@ jig itself only talks to Git, `gh`, and nook if it is installed. It stores its r
 ### Commands that act for you
 
 - **`jig rerun` knows that the logs were shown,** but not that anyone understood them.
+- **With `passed_in_nook`, nook alone decides what is pushed for tasks that aren't jig's.** A task from `jig start`, or one in which jig's agent did a run, still needs `jig ship`. For all others, what counts are the gates in `nook.toml`, nook's own judgment of when a person has to look, and your approval if it asks for one. jig's review, evidence, and checks are skipped. Whoever can run `nook task approve` can approve such a task, and that includes an agent with a shell, because nook records its approval as yours. CI still runs on the pull request. The setting is off by default, and it only counts after `jig allow`.
 - **`jig ship` approves the nook task.** In `nook lead`, nook has Claude Code ask you before `nook task approve`, but it can't see that command inside `jig ship`. To be asked there too, add a rule for `jig ship` to your Claude Code settings.

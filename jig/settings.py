@@ -39,6 +39,7 @@ PROJECT = {
         "merge_method": str,
         "conflicts": str,
         "free_branches": STRINGS,
+        "passed_in_nook": bool,
         "correction_lines": int,
     },
     "ci": {"ignore": STRINGS},
@@ -191,6 +192,7 @@ class Settings:
     merge_method: str = "merge"
     conflicts: str = "mine"
     free_branches: tuple = ()
+    passed_in_nook: bool = False
     correction_lines: int = 100
     ci_ignore: tuple = ()
     queue: tuple = ()  # Pairs of a kind of heavy command and how many of it run at once.

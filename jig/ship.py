@@ -195,7 +195,8 @@ def check(project, folder, title="", body=None, branch=None):
     return tip
 
 
-# The hook `pre-push` lets a commit through only if one of the commands below has checked it.
+# The hook `pre-push` lets a commit through only if one of the commands below has checked it, or if the
+# settings say so.
 
 
 def let_push(project, commit):
@@ -203,12 +204,13 @@ def let_push(project, commit):
 
 
 def refused_pushes(lines, let_through, free):
-    """The branches in the lines that Git gives to `pre-push` whose commit nobody has checked. Pure."""
+    """The branches in the lines that Git gives to `pre-push` whose commit nobody has checked. Pure, if
+    `let_through` is, which gets the commit and the name that the branch has on the remote."""
     bad = []
     for line in lines:
         _, commit, to, _ = line.split()
         name = to.removeprefix("refs/heads/")
-        if set(commit) == {"0"} or name == to or name_matches(name, free) or let_through(commit):
+        if set(commit) == {"0"} or name == to or name_matches(name, free) or let_through(commit, name):
             continue
         bad.append(name)
     return bad

@@ -8,10 +8,15 @@ people. The tests hold that. To compare them with a version of nook, give the fo
 
 import json
 import os
+import shlex
 import shutil
+import tempfile
+import time
 from functools import cached_property
+from pathlib import Path
+from subprocess import CompletedProcess
 
-from .run import Refused, run
+from .run import Refused, run, shell
 
 # The shape of `nook status --json`.
 VERSION = 2
@@ -33,6 +38,11 @@ COMMANDS = {
 # Fields of the JSON: of each task in the list, of one task, and of what is in it.
 IN_LIST = ("id", "branch", "state")
 IN_TASK = (*IN_LIST, "commit", "worktree", "prompt", "issue", "pull_request", "checks")
+# These are read only with `passed_in_nook`, because an older nook may not have all of them.
+IN_RESULT = ("state", "commit", "agent_runs", "needs_you")
+IN_RUN = ("agent",)
+IN_NEEDS_YOU = ("causes",)
+IN_CAUSE = ("kind", "text")
 IN_CHECK = ("name", "outcome", "commit")
 IN_ISSUE = ("number", "title")
 IN_PULL_REQUEST = ("title",)
@@ -54,6 +64,11 @@ STATES = {
     "dropped",
 }
 PASSED = "passed"
+# Why a task that has passed still waits for a person, so that nook itself does not push it: what it began with
+# has changed since. Its other causes are about its pull request or a push that failed.
+HELD_BACK = {"earlier_changed", "update_conflict", "update_failed"}
+# nook could not push it, and does not try again.
+PUSH_FAILED = "push_failed"
 # Keys of `[[agent]]` and `[[gate]]` in nook.toml. The agent of jig takes over all other keys too.
 AGENT_KEYS = {"name", "kind", "command", "args", "prompt", "timeout"}
 GATE_KEYS = {"name", "command", "timeout"}
@@ -75,13 +90,29 @@ def only(names, found, what):
 
 
 class Nook:
-    """The tasks of the project whose clone is in `folder`."""
+    """The tasks of the project whose clone is in `folder`. With `seconds`, all answers together may take that long."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, seconds=None):
         self.folder = folder
+        self.until = None if seconds is None else time.monotonic() + seconds
 
     def call(self, *args, ok=False):
-        return run(["nook", *args], cwd=self.folder, ok=ok)
+        if self.until is None:
+            return run(["nook", *args], cwd=self.folder, ok=ok)
+        return self._in_time(args, ok, max(0, self.until - time.monotonic()))
+
+    def _in_time(self, args, ok, left):
+        """The same within the seconds that are left. Then nook is stopped, with all that it has started."""
+        command = shlex.join(["nook", *args])
+        with tempfile.TemporaryDirectory(prefix="jig-") as folder:
+            answer, errors = Path(folder, "answer"), Path(folder, "errors")
+            code = shell(f"{command} 2>{shlex.quote(str(errors))}", self.folder, answer, left)
+            if code is None:
+                raise Refused(f"`{command}` did not answer in time")
+            done = CompletedProcess(args, code, *(f.read_text(errors="replace") for f in (answer, errors)))
+        if code and not ok:
+            raise Refused(f"`{command}` failed: {done.stderr.strip()[-800:]}")
+        return done
 
     @cached_property
     def absent(self):
@@ -122,8 +153,11 @@ class Nook:
             return []
         return [only(IN_LIST, t, "a task") for t in only(("tasks",), self._json(), "the list")["tasks"]]
 
+    def _one(self, number, names):
+        return only(names, only(("task",), self._json(str(number)), "the answer")["task"], "one task")
+
     def task(self, number):
-        t = only(IN_TASK, only(("task",), self._json(str(number)), "the answer")["task"], "one task")
+        t = self._one(number, IN_TASK)
         t["checks"] = [only(IN_CHECK, c, "a check") for c in t["checks"]]
         for key, names in (("issue", IN_ISSUE), ("pull_request", IN_PULL_REQUEST)):
             t[key] = t[key] and only(names, t[key], key)
@@ -132,6 +166,29 @@ class Nook:
     def task_of(self, branch):
         """The open task that works on a branch, or None."""
         return next((t for t in self.tasks() if t["branch"] == branch and t["state"] not in CLOSED), None)
+
+    def result(self, number):
+        """What nook alone says of a task: its state, the commit of its checks, the agents of all its runs, and why it
+        needs somebody, as pairs of a kind and a text."""
+        t = self._one(number, IN_RESULT)
+        needs = only(IN_NEEDS_YOU, t["needs_you"], "`needs_you`")["causes"] if t["needs_you"] else ()
+        return {
+            "state": t["state"],
+            "commit": t["commit"],
+            "agents": {only(IN_RUN, r, "a run")["agent"] for r in t["agent_runs"]},
+            "needs": tuple((c["kind"], c["text"]) for c in (only(IN_CAUSE, c, "a cause") for c in needs)),
+        }
+
+
+def not_passed(result, commit):
+    """Why a task has not passed with exactly this commit, or None if it has. nook keeps a task that needs a person in
+    `needs_review` until they approve it, so one that has passed needs nobody, but for what is in `HELD_BACK`. Pure."""
+    if result["state"] != PASSED:
+        return f"its task is {result['state']}"
+    if result["commit"] != commit:
+        return "its task passed with another commit"
+    held = [text for kind, text in result["needs"] if kind in HELD_BACK]
+    return f"its task waits for a person: {'; '.join(held)}" if held else None
 
 
 def title(task):

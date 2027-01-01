@@ -38,9 +38,11 @@ COMMANDS = {
 # Fields of the JSON: of each task in the list, of one task, and of what is in it.
 IN_LIST = ("id", "branch", "state")
 IN_TASK = (*IN_LIST, "commit", "worktree", "prompt", "issue", "pull_request", "checks")
-# Only the hook reads these, and only with `approved_in_nook`. An older nook has no `decision`.
-IN_DECIDED = ("state", "decision")
-IN_DECISION = ("by", "commit", "verdict")
+# These are read only with `passed_in_nook`, because an older nook may not have all of them.
+IN_RESULT = ("state", "commit", "agent_runs", "needs_you")
+IN_RUN = ("agent",)
+IN_NEEDS_YOU = ("causes",)
+IN_CAUSE = ("kind", "text")
 IN_CHECK = ("name", "outcome", "commit")
 IN_ISSUE = ("number", "title")
 IN_PULL_REQUEST = ("title",)
@@ -62,6 +64,11 @@ STATES = {
     "dropped",
 }
 PASSED = "passed"
+# Why a task that has passed still waits for a person, so that nook itself does not push it: what it began with
+# has changed since. Its other causes are about its pull request or a push that failed.
+HELD_BACK = {"earlier_changed", "update_conflict", "update_failed"}
+# nook could not push it, and does not try again.
+PUSH_FAILED = "push_failed"
 # Keys of `[[agent]]` and `[[gate]]` in nook.toml. The agent of jig takes over all other keys too.
 AGENT_KEYS = {"name", "kind", "command", "args", "prompt", "timeout"}
 GATE_KEYS = {"name", "command", "timeout"}
@@ -146,8 +153,11 @@ class Nook:
             return []
         return [only(IN_LIST, t, "a task") for t in only(("tasks",), self._json(), "the list")["tasks"]]
 
+    def _one(self, number, names):
+        return only(names, only(("task",), self._json(str(number)), "the answer")["task"], "one task")
+
     def task(self, number):
-        t = only(IN_TASK, only(("task",), self._json(str(number)), "the answer")["task"], "one task")
+        t = self._one(number, IN_TASK)
         t["checks"] = [only(IN_CHECK, c, "a check") for c in t["checks"]]
         for key, names in (("issue", IN_ISSUE), ("pull_request", IN_PULL_REQUEST)):
             t[key] = t[key] and only(names, t[key], key)
@@ -157,14 +167,28 @@ class Nook:
         """The open task that works on a branch, or None."""
         return next((t for t in self.tasks() if t["branch"] == branch and t["state"] not in CLOSED), None)
 
-    def approved(self, commit, branch):
-        """Whether the open task on a branch has passed, and a person has approved it at exactly this commit."""
-        found = self.task_of(branch)
-        if not found:
-            return False
-        t = only(IN_DECIDED, only(("task",), self._json(str(found["id"])), "the answer")["task"], "one task")
-        decision = t["decision"] and only(IN_DECISION, t["decision"], "`decision`")
-        return t["state"] == PASSED and decision == {"by": "user", "commit": commit, "verdict": "approved"}
+    def result(self, number):
+        """What nook alone says of a task: its state, the commit of its checks, the agents of all its runs, and why it
+        needs somebody, as pairs of a kind and a text."""
+        t = self._one(number, IN_RESULT)
+        needs = only(IN_NEEDS_YOU, t["needs_you"], "`needs_you`")["causes"] if t["needs_you"] else ()
+        return {
+            "state": t["state"],
+            "commit": t["commit"],
+            "agents": {only(IN_RUN, r, "a run")["agent"] for r in t["agent_runs"]},
+            "needs": tuple((c["kind"], c["text"]) for c in (only(IN_CAUSE, c, "a cause") for c in needs)),
+        }
+
+
+def not_passed(result, commit):
+    """Why a task has not passed with exactly this commit, or None if it has. nook keeps a task that needs a person in
+    `needs_review` until they approve it, so one that has passed needs nobody, but for what is in `HELD_BACK`. Pure."""
+    if result["state"] != PASSED:
+        return f"its task is {result['state']}"
+    if result["commit"] != commit:
+        return "its task passed with another commit"
+    held = [text for kind, text in result["needs"] if kind in HELD_BACK]
+    return f"its task waits for a person: {'; '.join(held)}" if held else None
 
 
 def title(task):

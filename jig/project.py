@@ -118,6 +118,13 @@ class Project:
             git.upstream = f"refs/heads/{onto}"
         return git
 
+    def began(self, branch, agents=()):
+        """Whether the work on a branch goes by the rules of jig: jig began it, or the agent of jig is among the
+        `agents` that worked on its task in nook. Each sign can be missing: a `start` that was stopped has recorded
+        nothing, and `start` can give another agent. Of other work, jig only knows by `jig claim`."""
+        claim = self.state.get("claims", branch)
+        return self.agent_name in agents or bool(claim) and not claim.get("by_hand")
+
     def goals(self):
         """What counts in this project, in order, or an empty text."""
         file = self.clone / conf.GOALS
@@ -264,8 +271,10 @@ def allow(project):
         print(f"Its agents are told what is in {conf.GOALS}")
     if found.auto_merge:
         print("Pull requests would merge by themselves once CI has passed")
-    if found.approved_in_nook:
-        print("What a person has approved in nook could be pushed without the review and the evidence of jig")
+    if found.passed_in_nook:
+        print(
+            "Tasks that passed in nook could be pushed without the review and evidence of jig, but for those of jig itself"
+        )
     print("\nRead the files first. The scripts that these commands start count as well.")
     choose.person("NOT ALLOWED: only a person can agree, in a terminal: jig allow")
     choices = ("No, allow nothing", "Yes, allow all of it, until one of these files changes")

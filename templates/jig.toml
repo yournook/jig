@@ -28,7 +28,7 @@ base = {base}
 # merge_method = "merge"    # or "squash" or "rebase"
 # conflicts = "mine"        # whose open pull requests hold work up: "mine", "all", or "none"
 # free_branches = ["try-*"] # branches that the hook lets anybody push
-# approved_in_nook = false  # with nook: whether its tasks may be pushed once you have approved them there
+# passed_in_nook = false    # with nook: whether a task that passed there may be pushed without jig, if it is none of jig
 # correction_lines = 100    # how much may be corrected outside of tests after the last round of a review
 
 [ci]

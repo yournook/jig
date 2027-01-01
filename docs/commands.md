@@ -264,7 +264,7 @@ Pull requests only merge by themselves if `auto_merge` in `jig.toml` allows it. 
 
 **`jig allow`** shows the commands that the repository would run on your computer and asks you to agree. It needs a terminal, and the mark is on "No" at first. Run it again after every change to `jig.toml`, `nook.toml`, or `.jig/`. See [Safety and limits](safety.md).
 
-**`jig install`** adds a commit hook and a push hook to this clone. If you use nook, it also adds an agent to `~/.nook/nook.toml`. It shows you what it writes. If the clone already has other hooks, it refuses and tells you which lines to add by hand. The push hook only lets commits through that `open`, `ship`, or `push` has checked, and what `free_branches` and `approved_in_nook` in `jig.toml` allow. `--no-hooks` installs only the agent. That agent is a copy of the first one in your `nook.toml` with jig's instructions, so it has the same permissions, plus whatever `tools` adds. If you move the jig folder, run `install` again in each clone.
+**`jig install`** adds a commit hook and a push hook to this clone. If you use nook, it also adds an agent to `~/.nook/nook.toml`. It shows you what it writes. If the clone already has other hooks, it refuses and tells you which lines to add by hand. The push hook only lets commits through that `open`, `ship`, or `push` has checked, and what `free_branches` and `passed_in_nook` in `jig.toml` allow. `--no-hooks` installs only the agent. That agent is a copy of the first one in your `nook.toml` with jig's instructions, so it has the same permissions, plus whatever `tools` adds. If you move the jig folder, run `install` again in each clone.
 
 **`jig uninstall`** removes all of this again.
 

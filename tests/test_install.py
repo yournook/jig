@@ -13,7 +13,7 @@ import unittest.mock
 from terminal import Terminal
 from world import ROOT, World
 
-from jig import choose, install, project
+from jig import choose, install, lead, project
 from jig.run import Refused
 
 JIG = str(ROOT / "bin" / "jig")
@@ -129,27 +129,32 @@ class Install(World):
         self.assertIn("NOT PUSHED: own", self.sh(t, *push, ok=True).stderr)
 
 
-class ApprovedInNook(World):
-    """The hook with `approved_in_nook`, and each way in which an approval must not count."""
+class PassedInNook(World):
+    """The hook with `passed_in_nook`, and each way in which a task must not get through."""
 
-    settings = "[pull_request]\napproved_in_nook = true\n"
-    SAYS = {"by": "user", "verdict": "approved", "reason": None}
+    settings = "[pull_request]\npassed_in_nook = true\n"
 
     def setUp(self):
         super().setUp()
         self.lets("install")
-        self.lets("start", 12, "--kind", "feature", "--touches", "app/add.py")
-        self.folder = self.now()["tasks"][0]["worktree"]
-        self.tip = self.commit(self.folder, files={"app/add.py": "x = 1\n"})
-        self.finish_task(1)
+        # Somebody begins it in nook itself.
+        self.sh(self.clone, "nook", "run", "--issue", "12", "Do it")
+        self.tip = self.work(1)
 
-    def task(self, **more):
-        """Changes what nook says of the task."""
+    def work(self, number):
+        """What the agent of a task does, until its gates have run and nook wants a person to look."""
+        folder = self.now()["tasks"][number - 1]["worktree"]
+        tip = self.commit(folder, files={"app/add.py": f"x = {number}\n"})
+        self.finish_task(number)
+        return tip
+
+    def task(self, number=1, **more):
+        """Changes what nook says of a task."""
         with self.change() as w:
-            w["tasks"][0].update(more)
+            w["tasks"][number - 1].update(more)
 
-    def approve(self, **other):
-        self.task(state="passed", decision={**self.SAYS, "commit": self.tip, **other})
+    def passed(self, **other):
+        self.task(**{"state": "passed", "commit": self.tip, "branch": "task-1", "needs_you": None, **other})
 
     def asked(self):
         return self.calls("nook", "status")
@@ -162,64 +167,169 @@ class ApprovedInNook(World):
         with unittest.mock.patch.object(sys, "stdin", io.StringIO(line)):
             return self.jig("pre-push")
 
-    def refused(self, says="that a person approved at this commit", **more):
+    def refused(self, says, **more):
         code, said = self.hook(**more)
         self.assertEqual(code, 1, said)
         self.assertIn("NOT PUSHED", said)
         self.assertIn(says, said)
 
-    def test_nook_pushes_what_a_person_approves(self):
-        self.sh(self.folder, "nook", "task", "pr", "1")
-        self.assertIn("NOT PUSHED", self.now()["tasks"][0]["push_said"])
-        self.sh(self.folder, "nook", "task", "approve", "1")
-        self.assertNotIn("NOT PUSHED", self.now()["tasks"][0]["push_said"])
+    def push_said(self, number=1):
+        return self.now()["tasks"][number - 1]["push_said"]
+
+    def test_nook_pushes_what_passed_and_what_a_person_approves(self):
+        folder = self.now()["tasks"][0]["worktree"]
+        self.sh(folder, "nook", "task", "pr", "1")
+        self.assertIn("task-1: its task is needs_review", self.push_said())
+        self.sh(folder, "nook", "task", "approve", "1")
+        self.assertNotIn("NOT PUSHED", self.push_said())
         self.assertEqual(self.sh(self.origin, "git", "rev-parse", "task-1"), self.tip)
         # One commit more is another one, and another name is another branch.
-        self.sh(self.folder, "git", "push", "origin", f"{self.tip}:refs/heads/task-1")
-        self.assertIn(
-            "NOT PUSHED: other", self.sh(self.folder, "git", "push", "origin", "HEAD:refs/heads/other", ok=True).stderr
-        )
-        self.commit(self.folder, files={"app/add.py": "x = 2\n"})
-        self.assertIn("NOT PUSHED: task-1", self.sh(self.folder, "git", "push", "origin", "task-1", ok=True).stderr)
+        other = self.sh(folder, "git", "push", "origin", "HEAD:refs/heads/other", ok=True).stderr
+        self.assertIn("NOT PUSHED: other", other)
+        self.commit(folder, files={"app/add.py": "x = 5\n"})
+        self.assertIn("NOT PUSHED: task-1", self.sh(folder, "git", "push", "origin", "task-1", ok=True).stderr)
         self.assertEqual(self.sh(self.origin, "git", "rev-parse", "task-1"), self.tip)
+        # One that needs nobody passes without an approval.
+        self.sh(self.clone, "nook", "run", "--issue", "13", "Do that")
+        tip = self.work(2)
+        self.task(2, state="passed")
+        self.sh(folder, "nook", "task", "pr", "2")
+        self.assertEqual(self.sh(self.origin, "git", "rev-parse", "task-2"), tip)
 
-    def test_only_an_approval_of_exactly_this_counts(self):
-        self.approve()
+    def test_only_a_task_that_passed_with_exactly_this_commit(self):
+        self.passed()
         self.assertEqual(self.hook(), (0, ""))
-        self.refused(commit=self.sh(self.clone, "git", "rev-parse", "main"))
-        self.refused(branch="other")
-        for other in ({"commit": "1" * 40}, {"commit": None}, {"verdict": "rejected"}, {"by": "policy"}):
-            self.approve(**other)
-            self.refused()
-        self.task(decision=None)
-        self.refused()
-        for state in ("needs_review", "running", "failed", "merged", "dropped"):
-            self.approve()
-            self.task(state=state)
-            self.refused()
+        self.refused("its task passed with another commit", commit=self.sh(self.clone, "git", "rev-parse", "main"))
+        self.refused("other: nook has no open task on this branch", branch="other")
+        for commit in ("1" * 40, None):
+            self.passed(commit=commit)
+            self.refused("its task passed with another commit")
+        for state in ("needs_review", "running", "verifying", "failed", "error"):
+            self.passed(state=state)
+            self.refused(f"its task is {state}")
+        for state in ("merged", "cleaned", "dropped"):
+            self.passed(state=state)
+            self.refused("nook has no open task on this branch")
         # A push to the base branch goes around the pull request.
-        self.approve()
-        self.task(branch="main")
-        self.refused("no approval of a task is one for a push to the base branch", branch="main")
+        self.passed(branch="main")
+        self.refused("no task is a push to the base branch", branch="main")
+
+    def test_a_passed_task_that_nook_holds_back(self):
+        def needs(*kinds):
+            self.passed(needs_you={"causes": [{"kind": k, "text": f"because of {k}", "detail": None} for k in kinds]})
+
+        for kind in ("earlier_changed", "update_conflict", "update_failed"):
+            needs("ci_failed", kind)
+            self.refused(f"its task waits for a person: because of {kind}")
+        # These are about the pull request, or about a push such as the last one that was refused.
+        needs("push_failed", "ci_failed", "pull_request_conflict", "changes_requested")
+        self.assertEqual(self.hook(), (0, ""))
+
+    def test_a_task_that_jig_began_needs_ship(self):
+        self.task(state="passed")
+        self.issue(13)
+        self.lets("start", 13, "--kind", "feature", "--touches", "app/sub.py")
+        folder = self.now()["tasks"][1]["worktree"]
+        self.commit(folder, files={"app/sub.py": "x = 2\n"})
+        self.finish_task(2)
+        # Neither that it passed nor an approval in nook is enough, nor that somebody claims for it again.
+        says = "task-2: jig began this task, or its agent worked on it, so it needs jig ship 2"
+        self.sh(folder, "nook", "task", "approve", "2")
+        self.assertIn(says, self.push_said(2))
+        self.lets("claim", "task-2", "--touches", "app/sub.py")
+        self.sh(folder, "nook", "task", "pr", "2")
+        self.assertIn(says, self.push_said(2))
+        text = self.top / "text"
+        text.write_text("Closes #" + "13")
+        self.refuses("ship", 2, text, says="no review")
+        self.reviewed(folder)
+        self.lets("ship", 2, text, says="a person merges it")
+        self.assertNotIn("NOT PUSHED", self.push_said(2))
+        self.assertEqual(
+            self.sh(self.origin, "git", "rev-parse", "task-2"), self.sh(folder, "git", "rev-parse", "HEAD")
+        )
+
+    def test_each_sign_that_a_task_is_one_of_jig(self):
+        says = "so it needs jig ship 1"
+        mine, other = {"agent": "jig-app"}, {"agent": "claude"}
+        claim = {"touches": [], "kind": "feature"}
+        for runs, claimed, is_of_jig in (
+            ([other], None, False),
+            ([other], {**claim, "by_hand": True}, False),
+            # Another agent can do a later run, such as a fix.
+            ([mine, other], None, True),
+            ([mine], {**claim, "by_hand": True}, True),
+            # `jig start --agent` gives the work to another one.
+            ([other], claim, True),
+        ):
+            self.passed(agent_runs=runs)
+            state = self.project().state
+            state.put("claims", "task-1", claimed) if claimed else state.remove("claims", "task-1")
+            # The hook and `jig next` say the same.
+            if is_of_jig:
+                self.refused(says)
+                self.lets("next", 1, says="jig review")
+            else:
+                self.assertEqual(self.hook(), (0, ""))
+                self.lets("next", 1, says="nook pushes it by itself")
+
+    def test_a_task_of_jig_that_waited_while_another_was_merged(self):
+        self.issue(13)
+        self.lets("start", 13, "--kind", "feature", "--touches", "app/sub.py", "--after", 1)
+        folder = self.now()["tasks"][1]["worktree"]
+        # As long as it waits, it has neither a worktree nor a branch, so `merged` forgets what it claims.
+        self.sh(self.clone, "git", "worktree", "remove", "--force", folder)
+        self.sh(self.clone, "git", "branch", "-D", "task-2")
+        self.task(state="merged")
+        self.task(2, state="waiting")
+        self.issue(12, state="CLOSED")
+        self.lets("merged", 12)
+        self.assertEqual(self.project().state.names("claims"), [])
+        self.sh(self.clone, "git", "worktree", "add", "-q", "--no-track", "-b", "task-2", folder, "main")
+        self.work(2)
+        self.sh(folder, "nook", "task", "approve", "2")
+        self.assertIn("so it needs jig ship 2", self.push_said(2))
+
+    def test_a_start_that_was_stopped(self):
+        self.issue(13)
+        command = ("start", 13, "--kind", "feature", "--touches", "app/sub.py")
+        with unittest.mock.patch.object(lead, "_claim", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.jig(*command)[0], 130)
+        self.refuses(*command, says="jig claim task-2")
+        self.lets("claim", "task-2", "--kind", "feature", "--touches", "app/sub.py")
+        self.work(2)
+        self.sh(self.clone, "nook", "task", "approve", "2")
+        self.assertIn("so it needs jig ship 2", self.push_said(2))
+
+    def test_a_task_that_somebody_only_claimed_is_not_one_of_jig(self):
+        self.passed()
+        self.lets("claim", "task-1", "--touches", "app/add.py", "--kind", "feature")
+        self.assertEqual(self.hook(), (0, ""))
 
     def test_each_branch_of_a_push_counts_for_itself(self):
-        self.approve()
+        self.passed()
         lines = "".join(f"HEAD {self.tip} refs/heads/{b} {'0' * 40}\n" for b in ("task-1", "other"))
         with unittest.mock.patch.object(sys, "stdin", io.StringIO(lines)):
-            self.refuses("pre-push", says="NOT PUSHED: other: jig")
+            said = self.refuses("pre-push", says="NOT PUSHED: other: jig")
+        self.assertNotIn("task-1", said)
 
     def test_it_counts_only_if_the_person_has_allowed_it(self):
-        self.approve()
+        self.passed()
         on = (self.clone / "jig.toml").read_text()
+        hint = "`passed_in_nook` in jig.toml, and then jig allow"
         for text in (on + "# new\n", "", on.replace("true", "false"), "nonsense"):
             (self.clone / "jig.toml").write_text(text)
-            self.refused("`approved_in_nook` in jig.toml, and then jig allow")
+            self.refused(hint)
             self.assertEqual(self.asked(), [])
         for text in ("", on.replace("true", "false")):
             (self.clone / "jig.toml").write_text(text)
             self.allow()
-            self.refused("`approved_in_nook` in jig.toml, and then jig allow")
+            self.refused(hint)
             self.assertEqual(self.asked(), [])
+        # It would not help work that jig began.
+        self.project().state.put("claims", "task-1", {"touches": [], "kind": "feature"})
+        self.assertNotIn("nook", self.hook()[1])
+        self.project().state.remove("claims", "task-1")
         (self.clone / "jig.toml").write_text(on)
         self.assertEqual(self.hook(), (0, ""))
 
@@ -227,24 +337,45 @@ class ApprovedInNook(World):
         (self.clone / "jig.toml").write_text(self.settings + "# new\n")
         with self.person("Yes") as out:
             project.allow(self.project())
-        self.assertIn("approved in nook could be pushed without the review", out.getvalue())
+        self.assertIn("Tasks that passed in nook could be pushed without the review", out.getvalue())
 
     def test_nook_is_not_asked_about_what_jig_has_checked(self):
         self.project().state.put("pushes", self.tip, {})
         self.assertEqual((self.hook(), self.asked()), ((0, ""), []))
 
+    def test_what_comes_next_for_a_passed_task(self):
+        self.passed()
+        said = self.lets("next", 1, says="WAIT     task 1: it passed, and nook pushes it by itself")
+        self.assertNotIn("jig review", said)
+        for kind, says in (
+            ("push_failed", "NOW      task 1: it passed, and nook could not push it and does not try again"),
+            ("earlier_changed", "PERSON   task 1: it passed, and nook needs somebody: the text"),
+        ):
+            self.passed(needs_you={"causes": [{"kind": kind, "text": "the text", "detail": None}]})
+            self.assertNotIn("by itself", self.lets("next", 1, says=says))
+        self.task(state="needs_review")
+        self.lets("next", 1, says="jig review")
+        self.passed()
+        # Of work that jig began, the same as ever.
+        self.project().state.put("claims", "task-1", {"touches": [], "kind": "feature"})
+        self.lets("next", 1, says="jig review")
+        self.project().state.remove("claims", "task-1")
+        (self.clone / "jig.toml").write_text("")
+        self.allow()
+        self.lets("next", 1, says="jig review")
+
     def test_nook_that_gives_no_answer_or_another_one(self):
-        self.approve()
+        self.passed()
         fake = self.top / "bin" / "nook"
         for script, says in (
             ("echo broken >&2; exit 1", "`nook status --json` failed: broken"),
             ("echo 'app is not registered with nook' >&2; exit 1", "task-1: nook does not know this project"),
-            ("echo nonsense", "nobody knows whether a person approved it"),
+            ("echo nonsense", "nobody knows whether it passed"),
             ("echo '{\"version\": 3}'", "has the shape 3"),
             (
                 'test $# = 2 && echo \'{"version": 2, "tasks": [{"id": 1, "branch": "task-1", "state": "passed"}]}\' || '
                 'echo \'{"version": 2, "task": {"id": 1, "branch": "task-1", "state": "passed"}}\'',
-                "has no decision",
+                "has no commit, agent_runs, needs_you",
             ),
         ):
             fake.write_text(f"#!/bin/sh\n{script}\n")
@@ -258,12 +389,12 @@ class ApprovedInNook(World):
         fake.chmod(0o755)
 
     def test_what_nook_says_beside_its_answer(self):
-        self.approve()
+        self.passed()
         self.wrap("echo 'there is a new version' >&2")
         self.assertEqual(self.hook(), (0, ""))
 
     def test_all_answers_share_one_limit(self):
-        self.approve()
+        self.passed()
         # It is asked three times, so each answer is in time and all of them together are not.
         self.wrap("sleep 0.4")
         self.assertEqual(self.hook(), (0, ""))
@@ -271,7 +402,7 @@ class ApprovedInNook(World):
             self.refused("did not answer in time")
 
     def test_nook_that_hangs_is_stopped_with_all_that_it_started(self):
-        self.approve()
+        self.passed()
         pid = self.top / "pid"
         (self.top / "bin" / "nook").write_text(f"#!/bin/sh\nsleep 300 &\necho $! > '{pid}'\nwait\n")
         began = time.monotonic()
@@ -282,7 +413,7 @@ class ApprovedInNook(World):
             os.kill(int(pid.read_text()), 0)
 
     def test_without_nook(self):
-        self.approve()
+        self.passed()
         (self.top / "bin" / "nook").unlink()
         # The real one can be anywhere else on the PATH.
         (self.top / "bin" / "git").symlink_to(shutil.which("git"))

@@ -126,12 +126,11 @@ if args[0] == "status":
 elif args[0] == "run":
     n = len(w["tasks"]) + 1; branch = "task-" + str(n); folder = os.path.join(w["home"], ".nook", "worktrees", branch)
     git(os.getcwd(), "worktree", "add", "-q", "--no-track", "-b", branch, folder, "main")
-    w["tasks"].append(dict(id=n, branch=branch, state="running", worktree=folder, commit=None, checks=[], prompt=args[-1], decision=None,
+    w["tasks"].append(dict(id=n, branch=branch, state="running", worktree=folder, commit=None, checks=[], prompt=args[-1], needs_you=None, agent_runs=[dict(agent=opt("--agent", "claude"))],
         pull_request=None, issue=dict(number=int(opt("--issue")), title="Issue " + opt("--issue")))); save()
     print("task", n)
 elif args[:2] == ["task", "approve"]:
-    t = next(t for t in w["tasks"] if t["id"] == int(args[2])); t["state"] = "passed"
-    t["decision"] = dict(by="user", commit=t["commit"], verdict="approved", reason=None); save()
+    t = next(t for t in w["tasks"] if t["id"] == int(args[2])); t["state"] = "passed"; save()
     if w["auto_push"]: push(t)
 elif args[:2] == ["task", "pr"]: push(next(t for t in w["tasks"] if t["id"] == int(args[2])))
 else: fail("the fake nook does not know " + " ".join(args))
